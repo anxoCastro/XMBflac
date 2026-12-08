@@ -8,6 +8,7 @@
 #include <pspsysmem_kernel.h>
 #include <string.h>
 
+#include "cache.h"
 #include "log.h"
 #include "sysctrl.h"
 #include "xmb_codec.h"
@@ -73,7 +74,7 @@ void patch_code_reset(void)
 
 void patch_commit(void)
 {
-    sctrlFlushCache();
+    flush_code_cache();
 }
 
 static int on_module_start(SceModule *mod)

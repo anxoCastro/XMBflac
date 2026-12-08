@@ -6,7 +6,7 @@
 #include <stdbool.h>
 
 #include "hook.h"
-#include "sysctrl.h"
+#include "cache.h"
 
 #define MIPS_NOP        0x00000000u
 #define MIPS_J(addr)    (0x08000000u | (((u32)(addr) & 0x0FFFFFFCu) >> 2))
@@ -59,14 +59,14 @@ HookStatus hook_inline(void *target, void *replacement, HookTrampoline *tramp,
     tramp->insn[1] = i1;
     tramp->insn[2] = MIPS_J(addr + 8);
     tramp->insn[3] = MIPS_NOP;
-    sctrlFlushCache();
+    flush_code_cache();
     *original = tramp;
 
     int intr = sceKernelCpuSuspendIntr();
     code[0] = MIPS_J(replacement);
     code[1] = MIPS_NOP;
     sceKernelCpuResumeIntr(intr);
-    sctrlFlushCache();
+    flush_code_cache();
 
     return HOOK_OK;
 }
