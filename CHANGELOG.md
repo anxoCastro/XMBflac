@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A FLAC track's Information shows the bits per sample and channels of the
   file itself (for example "FLAC 24 bits 2 ch.") instead of always 16 bits.
   Playback is still 16-bit, as the PSP's audio output is.
+- The caches are flushed with the standard kernel calls instead of ARK-4's
+  sctrlFlushCache, which PRO-C does not export, so the flush after
+  patching code now works on every custom firmware (thanks @NBA2K1).
 
 ### Fixed
 
