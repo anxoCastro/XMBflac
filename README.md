@@ -81,6 +81,9 @@ a larger kernel stack obtained with `sceKernelExtendKernelStack`.
 Rules:
 
 - A real `X.wav` always wins over `X.flac`.
+- FLAC files are only listed as WAV in the folders the XMB plays music
+  from, `MUSIC` and `PSP/MUSIC`, and their subfolders: other folders, and
+  other plugins browsing them, see the files as they are.
 - Only FLAC files the XMB can play as WAV are shown: 11.025, 22.05, 32,
   44.1 or 48 kHz, mono or stereo. Others (for example 96 kHz) stay hidden
   until resampling and downmixing are implemented.

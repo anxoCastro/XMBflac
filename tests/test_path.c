@@ -33,6 +33,38 @@ static void wav_to_flac(void)
     CHECK(!path_wav_to_flac(longp, out, sizeof(out)));
 }
 
+static void music_dirs(void)
+{
+    CHECK(path_is_music_dir("ms0:/MUSIC"));
+    CHECK(path_is_music_dir("ms0:/MUSIC/"));
+    CHECK(path_is_music_dir("ms0:/MUSIC/AM"));
+    CHECK(path_is_music_dir("ms0:/music/Les Infelices/"));
+    CHECK(path_is_music_dir("MS0:/Music"));
+    CHECK(path_is_music_dir("ms0:/PSP/MUSIC"));
+    CHECK(path_is_music_dir("ms0:/psp/music/Album"));
+    CHECK(path_is_music_dir("ef0:/MUSIC"));
+    CHECK(path_is_music_dir("ef0:/PSP/MUSIC/"));
+
+    CHECK(!path_is_music_dir("ms0:/"));
+    CHECK(!path_is_music_dir("ms0:/PSP"));
+    CHECK(!path_is_music_dir("ms0:/PSP/GAME"));
+    CHECK(!path_is_music_dir("ms0:/ISO/CAT_04Grand Theft Auto"));
+    CHECK(!path_is_music_dir("ms0:/MUSICA"));
+    CHECK(!path_is_music_dir("ms0:/MUSIC2/a"));
+    CHECK(!path_is_music_dir("ms0:/PSP/MUSICX"));
+    CHECK(!path_is_music_dir("ms0:/OTHER/MUSIC"));
+    CHECK(!path_is_music_dir("flash0:/MUSIC"));
+    CHECK(!path_is_music_dir("ms0:MUSIC"));
+    CHECK(!path_is_music_dir(""));
+
+    /* No NUL within PATH_MAX_LEN. */
+    char longp[PATH_MAX_LEN + 8];
+    memset(longp, 'a', sizeof(longp));
+    memcpy(longp, "ms0:/MUSIC/", 11);
+    longp[sizeof(longp) - 1] = '\0';
+    CHECK(!path_is_music_dir(longp));
+}
+
 static void join(void)
 {
     char out[PATH_MAX_LEN];
@@ -76,6 +108,7 @@ static void names(void)
 void test_path(void)
 {
     wav_to_flac();
+    music_dirs();
     join();
     names();
 }

@@ -36,10 +36,13 @@ static IoFuncs g_io;
 
 /*
  * Dread only gets an fd, but probing an entry needs its full path, so the
- * path of each open directory is remembered. The XMB rarely has more than
- * two open at a time.
+ * path of each open music directory is remembered. Only music directories
+ * (path_is_music_dir): other plugins, such as game category ones, keep
+ * directories of their own open, which must neither fill the table nor see
+ * their FLAC files renamed. The XMB rarely has more than two music
+ * directories open at a time.
  */
-#define DIR_MAX  4
+#define DIR_MAX  8
 #define DIR_FREE (-1)
 
 typedef struct {
@@ -93,8 +96,12 @@ static void dir_untrack(SceUID fd)
 static SceUID hk_dopen(const char *path)
 {
     SceUID fd = g_io.dopen(path);
-    if (fd >= 0 && caller_may_access(path, 1))
+    if (fd < 0)
+        return fd;
+    if (caller_may_access(path, 1) && path_is_music_dir(path))
         dir_track(fd, path);
+    else
+        dir_untrack(fd);                /* fd reused without a Dclose seen */
     return fd;
 }
 
