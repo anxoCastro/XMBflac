@@ -149,28 +149,28 @@ uint32_t tramp_is_flac(uint32_t *code, uint32_t capacity, uint32_t table)
     mips_emit_to(&a, B(0), loop);
     mips_emit(&a, ADDIU(R_T0, R_T0, 2));
 
-    /* Look the key up in its set (flac_names_has). */
+    /* Look the key up in its set (flac_names_get). */
     mips_bind(&a, end);
     mips_emit(&a, SLTIU(R_T5, R_T1, 1));                /* 0 is never a key */
     mips_emit(&a, OR(R_T1, R_T1, R_T5));
     mips_emit(&a, ANDI(R_T5, R_T1, FLAC_NAMES_SETS - 1));
-    mips_emit(&a, SLL(R_T5, R_T5, 3));
+    mips_emit(&a, SLL(R_T5, R_T5, 4));                  /* 16 bytes a set */
     emit_li32(&a, R_T4, table);
     mips_emit(&a, ADDU(R_T4, R_T4, R_T5));
     mips_emit(&a, LW(R_T5, 0, R_T4));
     uint32_t yes0 = mips_emit(&a, BEQ(R_T5, R_T1, 0));
-    mips_emit(&a, LW(R_T5, 4, R_T4));
+    mips_emit(&a, LW(R_V0, 4, R_T4));                   /* its info */
+    mips_emit(&a, LW(R_T5, 8, R_T4));
     uint32_t yes1 = mips_emit(&a, BEQ(R_T5, R_T1, 0));
-    mips_emit(&a, NOP);
+    mips_emit(&a, LW(R_V0, 12, R_T4));
 
     for (int i = 0; i < 4; i++)
         mips_bind(&a, no[i]);
-    mips_emit(&a, JR(R_RA));
     mips_emit(&a, MOVE(R_V0, R_ZERO));
     mips_bind(&a, yes0);
     mips_bind(&a, yes1);
     mips_emit(&a, JR(R_RA));
-    mips_emit(&a, LI(R_V0, 1));
+    mips_emit(&a, NOP);
 
     return a.overflow ? 0 : a.count;
 }
@@ -219,7 +219,7 @@ uint32_t tramp_flac_text(uint32_t *code, uint32_t capacity, uint32_t buf, uint32
     mips_emit_to(&a, BNEZ(R_T5, 0), skip);
     mips_emit(&a, ADDIU(R_A0, R_A0, 2));
 
-    /* " " and the rest, cut to the buffer. */
+    /* " " and the rest, cut to the buffer, with %1 and %2 filled in. */
     mips_bind(&a, other);
     mips_emit(&a, LI(R_T2, ' '));
     mips_emit(&a, SH(R_T2, 0, R_T1));
@@ -229,6 +229,45 @@ uint32_t tramp_flac_text(uint32_t *code, uint32_t capacity, uint32_t buf, uint32
     uint32_t full = mips_emit(&a, BEQ(R_T1, R_T4, 0));
     mips_emit(&a, NOP);
     mips_emit(&a, LHU(R_T2, 0, R_A0));
+    mips_emit(&a, ADDIU(R_T3, R_T2, -'%'));
+    uint32_t plain = mips_emit(&a, BNEZ(R_T3, 0));
+    mips_emit(&a, NOP);
+    mips_emit(&a, LHU(R_T3, 2, R_A0));                  /* what follows '%' */
+    mips_emit(&a, ADDIU(R_T5, R_T3, -'1'));
+    uint32_t bits = mips_emit(&a, BEQZ(R_T5, 0));
+    mips_emit(&a, ANDI(R_T6, R_A1, 0xFF));
+    mips_emit(&a, ADDIU(R_T5, R_T3, -'2'));
+    uint32_t plain2 = mips_emit(&a, BNEZ(R_T5, 0));
+    mips_emit(&a, SRL(R_T6, R_A1, 8));
+    mips_emit(&a, ANDI(R_T6, R_T6, 0xFF));             /* channels */
+
+    /* t6 in decimal (below 100): t7 = tens, t6 = ones. */
+    mips_bind(&a, bits);
+    mips_emit(&a, MOVE(R_T7, R_ZERO));
+    uint32_t tens = mips_here(&a);
+    mips_emit(&a, SLTIU(R_T3, R_T6, 10));
+    uint32_t ones = mips_emit(&a, BNEZ(R_T3, 0));
+    mips_emit(&a, NOP);
+    mips_emit(&a, ADDIU(R_T6, R_T6, -10));
+    mips_emit_to(&a, B(0), tens);
+    mips_emit(&a, ADDIU(R_T7, R_T7, 1));
+    mips_bind(&a, ones);
+    uint32_t no_tens = mips_emit(&a, BEQZ(R_T7, 0));
+    mips_emit(&a, ADDIU(R_T7, R_T7, '0'));
+    uint32_t full_tens = mips_emit(&a, BEQ(R_T1, R_T4, 0));
+    mips_emit(&a, NOP);
+    mips_emit(&a, SH(R_T7, 0, R_T1));
+    mips_emit(&a, ADDIU(R_T1, R_T1, 2));
+    mips_bind(&a, no_tens);
+    uint32_t full_ones = mips_emit(&a, BEQ(R_T1, R_T4, 0));
+    mips_emit(&a, ADDIU(R_T6, R_T6, '0'));
+    mips_emit(&a, SH(R_T6, 0, R_T1));
+    mips_emit(&a, ADDIU(R_T1, R_T1, 2));
+    mips_emit_to(&a, B(0), copy);
+    mips_emit(&a, ADDIU(R_A0, R_A0, 4));                /* past "%n" */
+
+    mips_bind(&a, plain);
+    mips_bind(&a, plain2);
     mips_emit(&a, SH(R_T2, 0, R_T1));
     mips_emit(&a, ADDIU(R_A0, R_A0, 2));
     mips_emit_to(&a, BNEZ(R_T2, 0), copy);
@@ -237,6 +276,8 @@ uint32_t tramp_flac_text(uint32_t *code, uint32_t capacity, uint32_t buf, uint32
     mips_emit(&a, JR(R_RA));
     mips_emit(&a, NOP);
     mips_bind(&a, full);
+    mips_bind(&a, full_tens);
+    mips_bind(&a, full_ones);
     mips_emit(&a, JR(R_RA));
     mips_emit(&a, SH(R_ZERO, 0, R_T1));
 
@@ -259,7 +300,8 @@ uint32_t tramp_codec_text(uint32_t *code, uint32_t capacity, uint32_t orig, uint
     mips_emit(&a, SW(R_V0, 0, R_SP));                   /* the text */
     mips_emit(&a, JAL(is_flac));
     mips_emit(&a, MOVE(R_A0, R_S8));
-    uint32_t not_flac = mips_emit(&a, BEQZ(R_V0, 0));
+    mips_emit(&a, MOVE(R_A1, R_V0));                    /* its info */
+    uint32_t not_flac = mips_emit(&a, BEQZ(R_A1, 0));
     mips_emit(&a, LW(R_V0, 0, R_SP));
     mips_emit(&a, JAL(flac_text));
     mips_emit(&a, LW(R_A0, 0, R_SP));

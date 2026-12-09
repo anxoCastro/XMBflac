@@ -19,6 +19,13 @@
  */
 bool path_wav_to_flac(const char *path, char *out, size_t out_size);
 
+/*
+ * Whether `path` is a folder the XMB plays music from, or one inside it:
+ * MUSIC or PSP/MUSIC at the root of ms0: or ef0:, in any case, with or
+ * without a trailing slash.
+ */
+bool path_is_music_dir(const char *path);
+
 /* "dir" + "name" -> "dir/name". Returns false if it does not fit. */
 bool path_join(const char *dir, const char *name, char *out, size_t out_size);
 

@@ -11,7 +11,7 @@
 enum {
     R_ZERO = 0, R_V0 = 2, R_V1 = 3,
     R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7,
-    R_T0 = 8, R_T1 = 9, R_T2 = 10, R_T3 = 11, R_T4 = 12, R_T5 = 13,
+    R_T0 = 8, R_T1 = 9, R_T2 = 10, R_T3 = 11, R_T4 = 12, R_T5 = 13, R_T6 = 14, R_T7 = 15,
     R_S0 = 16, R_S1 = 17, R_S2 = 18, R_S3 = 19, R_S5 = 21,
     R_SP = 29, R_S8 = 30, R_RA = 31,
 };
@@ -35,6 +35,7 @@ enum {
 #define SH(rt, off, base)       MIPS_I(0x29, base, rt, off)
 #define SW(rt, off, base)       MIPS_I(0x2B, base, rt, off)
 #define SLL(rd, rt, sa)         (MIPS_R(0, rt, rd, 0x00) | ((uint32_t)(sa) << 6))
+#define SRL(rd, rt, sa)         (MIPS_R(0, rt, rd, 0x02) | ((uint32_t)(sa) << 6))
 #define ADDU(rd, rs, rt)        MIPS_R(rs, rt, rd, 0x21)
 #define OR(rd, rs, rt)          MIPS_R(rs, rt, rd, 0x25)
 #define XOR(rd, rs, rt)         MIPS_R(rs, rt, rd, 0x26)

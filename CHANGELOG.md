@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A FLAC track's Information shows the bits per sample and channels of the
+  file itself (for example "FLAC 24 bits 2 ch.") instead of always 16 bits.
+  Playback is still 16-bit, as the PSP's audio output is.
+
+### Fixed
+
+- FLAC files no longer risk disappearing from the music list when other
+  plugins, such as game category plugins, keep several folders open: only
+  the music folders (`MUSIC` and `PSP/MUSIC`) are tracked now, and other
+  folders see FLAC files as they are (#5, reported by @NBA2K1).
+
 ## [1.0.1] - 2026-12-02
 
 ### Fixed

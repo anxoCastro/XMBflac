@@ -36,10 +36,13 @@ static IoFuncs g_io;
 
 /*
  * Dread only gets an fd, but probing an entry needs its full path, so the
- * path of each open directory is remembered. The XMB rarely has more than
- * two open at a time.
+ * path of each open music directory is remembered. Only music directories
+ * (path_is_music_dir): other plugins, such as game category ones, keep
+ * directories of their own open, which must neither fill the table nor see
+ * their FLAC files renamed. The XMB rarely has more than two music
+ * directories open at a time.
  */
-#define DIR_MAX  4
+#define DIR_MAX  8
 #define DIR_FREE (-1)
 
 typedef struct {
@@ -93,8 +96,12 @@ static void dir_untrack(SceUID fd)
 static SceUID hk_dopen(const char *path)
 {
     SceUID fd = g_io.dopen(path);
-    if (fd >= 0 && caller_may_access(path, 1))
+    if (fd < 0)
+        return fd;
+    if (caller_may_access(path, 1) && path_is_music_dir(path))
         dir_track(fd, path);
+    else
+        dir_untrack(fd);                /* fd reused without a Dclose seen */
     return fd;
 }
 
@@ -139,14 +146,15 @@ static int hk_dread(SceUID fd, SceIoDirent *entry)
     OpenDir *dir = dir_find(fd);
     char path[PATH_MAX_LEN];
     WavLayout layout;
+    FlacStreamInfo info;
     if (!dir || !path_join(dir->path, entry->d_name, path, sizeof(path)) ||
-        vfile_probe(path, &layout) != 0)
+        vfile_probe(path, &layout, &info) != 0)
         return ret;
 
     entry->d_stat.st_size = layout.file_size;
     name_flac_to_wav(entry->d_name);
     rename_private(entry);
-    xmb_codec_add_name(entry->d_name);
+    xmb_codec_add_name(entry->d_name, info.bits_per_sample, info.channels);
     return ret;
 }
 
@@ -165,7 +173,7 @@ static int hk_getstat(const char *path, SceIoStat *stat)
     u32 k1 = k1_enter_kernel();
     int r = g_io.getstat(flac, &st);
     k1_restore(k1);
-    if (r < 0 || vfile_probe(flac, &layout) != 0)
+    if (r < 0 || vfile_probe(flac, &layout, NULL) != 0)
         return ret;
 
     st.st_size = layout.file_size;

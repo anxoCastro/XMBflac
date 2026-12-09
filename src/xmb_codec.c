@@ -53,11 +53,11 @@ static Shared *shared(void)
     return g_shared;
 }
 
-void xmb_codec_add_name(const char *name)
+void xmb_codec_add_name(const char *name, unsigned bits, unsigned channels)
 {
     Shared *s = g_shared;
     if (s)
-        flac_names_add(s->names, flac_name_key(name));
+        flac_names_add(s->names, flac_name_key(name), FLAC_NAME_INFO(bits, channels));
 }
 
 /* ------------------------------------------------------------ helpers */
@@ -70,7 +70,7 @@ static bool build_helpers(void)
     Shared *s = shared();
     if (!s)
         return false;
-    enum { IS_FLAC_WORDS = 64, TEXT_WORDS = 64 };
+    enum { IS_FLAC_WORDS = 64, TEXT_WORDS = 96 };
     u32 *is_flac = patch_code_alloc(IS_FLAC_WORDS);
     u32 *text = patch_code_alloc(TEXT_WORDS);
     if (!is_flac || !text ||

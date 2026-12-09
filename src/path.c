@@ -57,6 +57,25 @@ bool path_wav_to_flac(const char *path, char *out, size_t out_size)
     return true;
 }
 
+/* Whether `path` is `dir` or below it: `dir` followed by the end or a '/'. */
+static bool is_dir_or_below_ci(const char *path, const char *dir)
+{
+    if (!starts_with_ci(path, dir))
+        return false;
+    char next = path[strlen(dir)];
+    return next == '\0' || next == '/';
+}
+
+bool path_is_music_dir(const char *path)
+{
+    if (bounded_len(path, PATH_MAX_LEN) < 0)
+        return false;
+    if (!starts_with_ci(path, "ms0:") && !starts_with_ci(path, "ef0:"))
+        return false;
+    const char *rest = path + 4;
+    return is_dir_or_below_ci(rest, "/music") || is_dir_or_below_ci(rest, "/psp/music");
+}
+
 bool path_join(const char *dir, const char *name, char *out, size_t out_size)
 {
     size_t dl = strlen(dir);

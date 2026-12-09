@@ -184,11 +184,12 @@ static void names(void)
 
     uint32_t *table = sim_ptr(s, SIM_TABLE, FLAC_NAMES_WORDS * 4);
     for (size_t i = 0; i < sizeof(listed) / sizeof(listed[0]); i++)
-        flac_names_add(table, flac_name_key(listed[i]));
+        flac_names_add(table, flac_name_key(listed[i]), FLAC_NAME_INFO(16 + i, 1 + i % 2));
     n = tramp_is_flac(code, 128, SIM_TABLE);
     load_code(s, SIM_IS_FLAC, code, n);
 
-    /* Listed names match whatever the ASCII case; others do not. */
+    /* Listed names match whatever the ASCII case, and give their info;
+     * others do not. */
     static const char *const probes[] = {
         "01. Mafalda - Intro.wav", "01. MAFALDA - INTRO.WAV", "deConStrucciÓn.wav",
         "deconstrucciÓn.wav", "deConStrucción.wav", "acción directa.wav", "日本語.wav",
@@ -201,8 +202,8 @@ static void names(void)
         uint32_t units = to_utf16(probes[i], w, 300);
         put_item(s, XMB_TRACK_TYPE_WAV, w, units);
         uint32_t got = run_is_flac(s, SIM_ITEM);
-        CHECK_EQ(got, expect[i]);
-        CHECK_EQ(got, flac_names_has(table, flac_name_key16(w)));
+        CHECK_EQ(got != 0, expect[i]);
+        CHECK_EQ(got, flac_names_get(table, flac_name_key16(w)));
         CHECK_EQ(flac_name_key16(w), flac_name_key(probes[i]));
     }
 
@@ -213,6 +214,9 @@ static void names(void)
     CHECK_EQ(run_is_flac(s, SIM_ITEM), 0);
     put_item(s, XMB_TRACK_TYPE_WAV, NULL, 0);
     CHECK_EQ(run_is_flac(s, SIM_ITEM), 0);
+    units = to_utf16("ZZ TOP - azul.wav", w, 64);
+    put_item(s, XMB_TRACK_TYPE_WAV, w, units);
+    CHECK_EQ(run_is_flac(s, SIM_ITEM), FLAC_NAME_INFO(22, 1));
     CHECK_EQ(run_is_flac(s, 0), 0);
 
     /* Longest name that counts, and one more unit. */
@@ -222,16 +226,16 @@ static void names(void)
     lng[FLAC_NAME_MAX] = 0;
     uint32_t key = flac_name_key16(lng);
     CHECK(key != 0);
-    flac_names_add(table, key);
+    flac_names_add(table, key, FLAC_NAME_INFO(24, 2));
     put_item(s, XMB_TRACK_TYPE_WAV, lng, FLAC_NAME_MAX);
-    CHECK_EQ(run_is_flac(s, SIM_ITEM), 1);
+    CHECK_EQ(run_is_flac(s, SIM_ITEM), FLAC_NAME_INFO(24, 2));
     lng[FLAC_NAME_MAX] = 'a';
     lng[FLAC_NAME_MAX + 1] = 0;
     CHECK_EQ(flac_name_key16(lng), 0);
     uint32_t h = FLAC_NAME_FNV_BASIS;              /* its hash, were it allowed */
     for (int i = 0; i < FLAC_NAME_MAX + 1; i++)
         h = (h ^ 'a') * FLAC_NAME_FNV_PRIME;
-    flac_names_add(table, h ? h : 1);
+    flac_names_add(table, h ? h : 1, FLAC_NAME_INFO(16, 2));
     put_item(s, XMB_TRACK_TYPE_WAV, lng, FLAC_NAME_MAX + 1);
     CHECK_EQ(run_is_flac(s, SIM_ITEM), 0);
 
@@ -244,34 +248,41 @@ static void names(void)
         if (k != first && k % FLAC_NAMES_SETS == first % FLAC_NAMES_SETS)
             break;
     }
-    flac_names_add(table, flac_name_key(other));
-    CHECK_EQ(table[(first % FLAC_NAMES_SETS) * 2 + 1], first);
+    flac_names_add(table, flac_name_key(other), FLAC_NAME_INFO(16, 2));
+    CHECK_EQ(table[(first % FLAC_NAMES_SETS) * 4 + 2], first);
     units = to_utf16("x.wav", w, 64);
     put_item(s, XMB_TRACK_TYPE_WAV, w, units);
-    CHECK_EQ(run_is_flac(s, SIM_ITEM), 1);
+    CHECK_EQ(run_is_flac(s, SIM_ITEM), FLAC_NAME_INFO(21, 2));
 
     /* Bad UTF-8 has no key; a set keeps the two newest names. */
     CHECK_EQ(flac_name_key("a\xC3("), 0);
     CHECK_EQ(flac_name_key("\xED\xA0\x80"), 0);              /* a surrogate */
     uint32_t t2[FLAC_NAMES_WORDS] = { 0 };
     uint32_t k1 = 7, k2 = 7 + FLAC_NAMES_SETS, k3 = 7 + 2 * FLAC_NAMES_SETS;
-    flac_names_add(t2, k1);
-    flac_names_add(t2, k2);
-    flac_names_add(t2, k2);
-    CHECK(flac_names_has(t2, k1) && flac_names_has(t2, k2));
-    flac_names_add(t2, k3);
+    flac_names_add(t2, k1, 1);
+    flac_names_add(t2, k2, 2);
+    flac_names_add(t2, k2, 3);                  /* updates, keeps k1 */
+    CHECK_EQ(flac_names_get(t2, k1), 1);
+    CHECK_EQ(flac_names_get(t2, k2), 3);
+    flac_names_add(t2, k1, 4);
+    CHECK_EQ(flac_names_get(t2, k1), 4);
+    CHECK_EQ(flac_names_get(t2, k2), 3);
+    flac_names_add(t2, k3, 5);
     CHECK(!flac_names_has(t2, k1) && flac_names_has(t2, k2) && flac_names_has(t2, k3));
+    CHECK_EQ(flac_names_get(t2, k3), 5);
     CHECK(!flac_names_has(t2, 0));
+    flac_names_add(t2, 9, 0);                   /* no info: not added */
+    CHECK(!flac_names_has(t2, 9));
     free(s);
 }
 
-/* Runs flac_text on `in` and compares with `out`. */
-static void check_text(MipsSim *s, const char *in, const char *out)
+/* Runs flac_text on `in` with `info` and compares with `out`. */
+static void check_text(MipsSim *s, const char *in, uint32_t info, const char *out)
 {
     uint16_t w[128], e[128];
     uint32_t units = to_utf16(in, w, 128);
     memcpy(sim_ptr(s, SIM_DATA, (units + 1) * 2), w, (units + 1) * 2);
-    const uint32_t args[4] = { SIM_DATA };
+    const uint32_t args[4] = { SIM_DATA, info };
     uint32_t v = sim_call(s, SIM_TEXT, args);
     CHECK(s->error == NULL);
     CHECK_EQ(v, SIM_BUF);
@@ -291,15 +302,23 @@ static void text(void)
     load_code(s, SIM_TEXT, code, tramp_flac_text(code, 128, SIM_BUF, BUF_UNITS));
     CHECK_EQ(tramp_flac_text(code, 128, SIM_BUF, 4), 0);
 
-    check_text(s, "PCM linear %1 bits %2 can.", "FLAC %1 bits %2 can.");
-    check_text(s, "Linear PCM %1bit %2ch", "FLAC %1bit %2ch");
-    check_text(s, "PCM lineal-ñ %1", "FLAC %1");
-    check_text(s, "%1 bits", "FLAC %1 bits");
-    check_text(s, "PCM", "FLAC ");
-    check_text(s, "", "FLAC ");
-    /* Cut to the buffer: 31 units and the NUL. */
-    check_text(s, "PCM %1 bits %2 canales, muestreo de 44,1 kHz",
-               "FLAC %1 bits %2 canales, muestr");
+    const uint32_t i24 = FLAC_NAME_INFO(24, 2), i16 = FLAC_NAME_INFO(16, 1);
+    check_text(s, "PCM linear %1 bits %2 can.", i24, "FLAC 24 bits 2 can.");
+    check_text(s, "PCM linear %1 bits %2 can.", i16, "FLAC 16 bits 1 can.");
+    check_text(s, "Linear PCM %1bit %2ch", i24, "FLAC 24bit 2ch");
+    check_text(s, "%2 ch %1 bits", FLAC_NAME_INFO(8, 2), "FLAC 2 ch 8 bits");
+    check_text(s, "PCM lineal-ñ %1", FLAC_NAME_INFO(32, 2), "FLAC 32");
+    check_text(s, "%1 bits", FLAC_NAME_INFO(4, 1), "FLAC 4 bits");
+    check_text(s, "PCM 100% %3 %% %", i24, "FLAC 100% %3 %% %");
+    check_text(s, "PCM", i24, "FLAC ");
+    check_text(s, "", i24, "FLAC ");
+    /* Cut to the buffer: 31 units and the NUL, numbers included. */
+    check_text(s, "PCM %1 bits %2 canales, muestreo de 44,1 kHz", i24,
+               "FLAC 24 bits 2 canales, muestre");
+    check_text(s, "PCM 000000000000000000000000 %1", i24,
+               "FLAC 000000000000000000000000 2");
+    check_text(s, "PCM 0000000000000000000000000 %1", i24,
+               "FLAC 0000000000000000000000000 ");
 
     const uint32_t none[4] = { 0 };
     CHECK_EQ(sim_call(s, SIM_TEXT, none), 0);
@@ -313,13 +332,13 @@ static void wrappers(void)
     sim_init(s);
     uint32_t code[128], n;
     uint32_t *table = sim_ptr(s, SIM_TABLE, FLAC_NAMES_WORDS * 4);
-    flac_names_add(table, flac_name_key("song.wav"));
+    flac_names_add(table, flac_name_key("song.wav"), FLAC_NAME_INFO(24, 2));
     load_code(s, SIM_IS_FLAC, code, tramp_is_flac(code, 128, SIM_TABLE));
     load_code(s, SIM_TEXT, code, tramp_flac_text(code, 128, SIM_BUF, BUF_UNITS));
 
     uint16_t flac[16], pcm[16], tmpl[64];
     uint32_t nf = to_utf16("Song.wav", flac, 16), np = to_utf16("other.wav", pcm, 16);
-    uint32_t nt = to_utf16("PCM linear %1 bits", tmpl, 64);
+    uint32_t nt = to_utf16("PCM linear %1 bits %2 can.", tmpl, 64);
     memcpy(sim_ptr(s, SIM_DATA, (nt + 1) * 2), tmpl, (nt + 1) * 2);
 
     /* Codec text: the original returns the template; s8 is the item. */
@@ -344,6 +363,11 @@ static void wrappers(void)
         CHECK_EQ(s->r[R_SP], SIM_BASE + SIM_SIZE - 256);
         CHECK_EQ(s->r[R_S8], SIM_ITEM);
         CHECK_EQ(s->r[R_S0], 0x1234);
+        if (cases[i].ret == SIM_BUF) {             /* with the FLAC's info */
+            uint16_t e[64];
+            uint32_t ne = to_utf16("FLAC 24 bits 2 can.", e, 64);
+            CHECK(memcmp(sim_ptr(s, SIM_BUF, (ne + 1) * 2), e, (ne + 1) * 2) == 0);
+        }
     }
 
     /* Icon type: the original returns item[+48] through its prologue. */

@@ -43,24 +43,27 @@ uint32_t tramp_track_cover(uint32_t *code, uint32_t capacity, uint32_t alloc,
 #define XMB_SHADOW_DELTA        0x24    /* from the icon slots to the shadow ones */
 
 /*
- * is_flac(a0 = list item) -> v0 = 1 if it is a WAV track whose name is in
- * the FLAC name set at `table` (flac_names.h), else 0. A leaf that only
- * uses t0-t5, hi and lo.
+ * is_flac(a0 = list item) -> v0 = the name's info (FLAC_NAME_INFO, never 0)
+ * if it is a WAV track whose name is in the FLAC name set at `table`
+ * (flac_names.h), else 0. A leaf that only uses t0-t5, hi and lo.
  */
 uint32_t tramp_is_flac(uint32_t *code, uint32_t capacity, uint32_t table);
 
 /*
- * flac_text(a0 = codec text) -> v0: a copy in `buf` (`units` UTF-16 units,
- * NUL included) with the codec name, the leading run of letters, replaced:
- * "PCM linear %1 bits %2 can." -> "FLAC %1 bits %2 can.". A leaf that only
- * uses a0, t1-t5.
+ * flac_text(a0 = codec text, a1 = info from is_flac) -> v0: a copy in `buf`
+ * (`units` UTF-16 units, NUL included) with the codec name, the leading
+ * run of letters, replaced, and %1 and %2 filled with the FLAC's bits per
+ * sample and channels (the XMB would fill them from the WAV, always 16
+ * bits): "PCM linear %1 bits %2 can." -> "FLAC 24 bits 2 can.". A leaf
+ * that only uses a0, t1-t7.
  */
 uint32_t tramp_flac_text(uint32_t *code, uint32_t capacity, uint32_t buf, uint32_t units);
 
 /*
  * Replaces the music_browser calls to content_browser's codec text
  * function `orig`(a0, a1 = codec), made while s8 holds the list item:
- * for linear PCM and a FLAC item, returns flac_text of the text.
+ * for linear PCM and a FLAC item, returns flac_text of the text and the
+ * item's info.
  */
 uint32_t tramp_codec_text(uint32_t *code, uint32_t capacity, uint32_t orig, uint32_t is_flac,
                           uint32_t flac_text);

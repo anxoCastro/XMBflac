@@ -69,19 +69,38 @@ uint32_t flac_name_key(const char *utf8)
     return key_end(&k);
 }
 
-void flac_names_add(uint32_t *table, uint32_t key)
+static uint32_t *set_of(const uint32_t *table, uint32_t key)
 {
-    if (key == 0)
-        return;
-    uint32_t *set = table + (key % FLAC_NAMES_SETS) * 2;
-    if (set[0] == key || set[1] == key)
-        return;
-    set[1] = set[0];
-    set[0] = key;
+    return (uint32_t *)table + (key % FLAC_NAMES_SETS) * FLAC_NAMES_WAYS * FLAC_NAMES_ENTRY;
 }
 
-bool flac_names_has(const uint32_t *table, uint32_t key)
+void flac_names_add(uint32_t *table, uint32_t key, uint32_t info)
 {
-    const uint32_t *set = table + (key % FLAC_NAMES_SETS) * 2;
-    return key != 0 && (set[0] == key || set[1] == key);
+    if (key == 0 || info == 0)
+        return;
+    uint32_t *set = set_of(table, key);
+    for (int way = 0; way < FLAC_NAMES_WAYS; way++, set += FLAC_NAMES_ENTRY) {
+        if (set[0] == key) {
+            set[1] = info;
+            return;
+        }
+    }
+    /* New: the oldest name goes. */
+    set = set_of(table, key);
+    set[2] = set[0];
+    set[3] = set[1];
+    set[0] = key;
+    set[1] = info;
+}
+
+uint32_t flac_names_get(const uint32_t *table, uint32_t key)
+{
+    const uint32_t *set = set_of(table, key);
+    if (key == 0)
+        return 0;
+    for (int way = 0; way < FLAC_NAMES_WAYS; way++, set += FLAC_NAMES_ENTRY) {
+        if (set[0] == key)
+            return set[1];
+    }
+    return 0;
 }

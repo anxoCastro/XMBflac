@@ -132,14 +132,14 @@ static int probe_fd(SceUID fd, const char *path, FlacStreamInfo *info, WavLayout
     return 0;
 }
 
-int vfile_probe(const char *flac_path, WavLayout *layout)
+int vfile_probe(const char *flac_path, WavLayout *layout, FlacStreamInfo *info)
 {
     u32 k1 = k1_enter_kernel();
     int ret = -1;
     SceUID fd = g_io->open(flac_path, PSP_O_RDONLY, 0);
     if (fd >= 0) {
-        FlacStreamInfo info;
-        ret = probe_fd(fd, flac_path, &info, layout);
+        FlacStreamInfo own;
+        ret = probe_fd(fd, flac_path, info ? info : &own, layout);
         g_io->close(fd);
     }
     k1_restore(k1);
