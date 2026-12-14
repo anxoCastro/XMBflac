@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The caches are flushed with the standard kernel calls instead of ARK-4's
   sctrlFlushCache, which PRO-C does not export, so the flush after
   patching code now works on every custom firmware (thanks @NBA2K1).
+- Tweaked the FLAC icon so it more closely resembles the file type icons on
+  the XMB (thanks @JoseVarelaP).
 
 ### Fixed
 

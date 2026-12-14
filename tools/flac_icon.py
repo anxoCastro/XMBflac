@@ -56,8 +56,8 @@ def draw():
     x0, y0, x1, y1 = (v * SS for v in LABEL)
     d.rounded_rectangle((x0, y0, x1 - 1, y1 - 1), radius=int(1.5 * SS), fill=255)
     # Sound arcs right of the label, like the other codec icons.
-    d.arc((52 * SS, 1 * SS, 67 * SS, 13 * SS - 1), -62, 62, fill=255, width=int(1.5 * SS))
-    d.arc((34 * SS, 2 * SS, 62 * SS, 12 * SS - 1), -34, 34, fill=255, width=int(1.6 * SS))
+    d.arc((52 * SS, 0 * SS, 67 * SS, 14 * SS - 1), -62, 62, fill=255, width=int(2 * SS))
+    d.arc((46 * SS, 2 * SS, 63 * SS, 12 * SS - 1), -34, 34, fill=255, width=int(2 * SS))
 
     font = ImageFont.truetype(font_path, FONT_SIZE * SS)
     bb = d.textbbox((0, 0), TEXT, font=font)
