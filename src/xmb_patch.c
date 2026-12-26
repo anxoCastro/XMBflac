@@ -14,6 +14,7 @@
 #include "xmb_codec.h"
 #include "xmb_cover.h"
 #include "xmb_patch.h"
+#include "xmb_utf8.h"
 
 #define PARTITION_USER  2
 #define CODE_ARENA_SIZE 2048        /* bytes of trampoline code */
@@ -87,6 +88,7 @@ static int on_module_start(SceModule *mod)
         }
         xmb_cover_on_module_start(mod);
         xmb_codec_on_module_start(mod);
+        xmb_utf8_on_module_start(mod);
         patch_commit();
     }
     return g_previous_handler ? g_previous_handler(mod) : 0;

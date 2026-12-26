@@ -33,10 +33,13 @@ work as with any WAV.
 
 The FLAC's tags (Vorbis comments) go into the WAV header as a `LIST/INFO`
 chunk, the only kind of WAV tags the XMB shows: title, artist, album, year
-and genre. The XMB reads them as Latin-1, so other characters are replaced
-by an ASCII look-alike or `?`. The header always has the same size (2 KiB,
-padded with a `JUNK` chunk), so listing a folder only reads each file's
-STREAMINFO and never its tags.
+and genre. On firmware 6.60/6.61, `src/xmb_utf8.c` switches the four WAV tag
+constructor call sites in `music_browser.prx` from encoding `0x00F0` (system
+locale) to `0x3084` (UTF-8, already used natively by MP3 ID3v2.4 via
+`scePaf:D229572C`), so CJK and other Unicode tags render natively with zero
+trampoline code. The header always has the same size (2 KiB, padded with a
+`JUNK` chunk), so listing a folder only reads each file's STREAMINFO and
+never its tags.
 
 ### Cover art
 
@@ -140,7 +143,7 @@ make test               # host unit tests (no PSP toolchain needed)
 | `src/wav.c` | Virtual WAV layout and header, with the tags |
 | `src/path.c` | `.flac` ↔ `.wav` name mapping |
 | `src/hook.c` | Inline function hooks |
-| `src/xmb_patch.c`, `src/xmb_cover.c`, `src/xmb_codec.c` | Checked XMB patches, applied as its modules load |
+| `src/xmb_patch.c`, `src/xmb_cover.c`, `src/xmb_codec.c`, `src/xmb_utf8.c` | Checked XMB patches (covers, codec label, native UTF-8 WAV tags), applied as its modules load |
 | `src/flac_names.c` | The set of FLAC names the codec label patches look up |
 | `src/rco_icon.c`, `src/flac_icon_data.c` | The FLAC icon, served inside the XMB's resource file |
 | `tools/flac_icon.py`, `tools/rlz.py` | Draw and compress the FLAC icon (Python 3 and Pillow) |

@@ -154,23 +154,39 @@ static void header_tags(void)
     CHECK_EQ(wav_layout_for(&f, &l), WAV_OK);
     wav_write_header(&l, &t, h);
 
-    CHECK_STR(info_text(h, "INAM"), "T\xEDtulo \xD1" "and\xFA N\xBA" "4");   /* Latin-1 */
-    CHECK_STR(info_text(h, "IART"), "\"Q\" - it's...");
-    CHECK_STR(info_text(h, "IPRD"), "Emoji ? and bad ? byte");
+    CHECK_STR(info_text(h, "INAM"), "T\xC3\xADtulo \xC3\x91" "and\xC3\xBA N\xC2\xBA" "4");
+    CHECK_STR(info_text(h, "IART"), "\xE2\x80\x9CQ\xE2\x80\x9D \xE2\x80\x94 it\xE2\x80\x99s\xE2\x80\xA6");
+    CHECK_STR(info_text(h, "IPRD"), "Emoji \xF0\x9F\x8E\xB5 and bad ? byte");
     CHECK_STR(info_text(h, "ICRD"), "2016");
     CHECK_STR(info_text(h, "IGNR"), "Ska");
+
+    /* Chinese and Japanese UTF-8 preserved verbatim; malformed UTF-8 sanitized. */
+    strcpy(t.value[FLAC_TAG_TITLE], "\xE6\x99\xB4\xE5\xA4\xA9 / \xE3\x81\x95\xE3\x81\x8F\xE3\x82\x89");
+    strcpy(t.value[FLAC_TAG_ARTIST], "\xE5\x91\xA8\xE6\x9D\xB0\xE4\xBC\xA6");
+    strcpy(t.value[FLAC_TAG_ALBUM], "\xE5\xAE\x87\xE5\xA4\x9A\xE7\x94\xB0\xE3\x83\x92\xE3\x82\xAB\xE3\x83\xAB");
+    strcpy(t.value[FLAC_TAG_GENRE], "\xC0\xAF\xED\xA0\x80ok\xE6\x99");
+    wav_write_header(&l, &t, h);
+    CHECK_STR(info_text(h, "INAM"), "\xE6\x99\xB4\xE5\xA4\xA9 / \xE3\x81\x95\xE3\x81\x8F\xE3\x82\x89");
+    CHECK_STR(info_text(h, "IART"), "\xE5\x91\xA8\xE6\x9D\xB0\xE4\xBC\xA6");
+    CHECK_STR(info_text(h, "IPRD"), "\xE5\xAE\x87\xE5\xA4\x9A\xE7\x94\xB0\xE3\x83\x92\xE3\x82\xAB\xE3\x83\xAB");
+    CHECK_STR(info_text(h, "IGNR"), "?????ok??");
 
     /* A date that does not start with a year is kept as it is. */
     strcpy(t.value[FLAC_TAG_DATE], "Spring 96");
     wav_write_header(&l, &t, h);
     CHECK_STR(info_text(h, "ICRD"), "Spring 96");
 
-    /* The longest values still fit. */
+    /* The longest values still fit, including multi-byte UTF-8. */
     for (int i = 0; i < FLAC_TAG_COUNT; i++) {
         memset(t.value[i], 'x', FLAC_TAG_MAX);
         t.value[i][FLAC_TAG_MAX] = '\0';
     }
+    uint32_t cjk_count = FLAC_TAG_MAX / 3;
+    for (uint32_t i = 0; i < cjk_count; i++)
+        memcpy(t.value[FLAC_TAG_TITLE] + i * 3, "\xE6\x99\xB4", 3);
+    t.value[FLAC_TAG_TITLE][cjk_count * 3] = '\0';
     wav_write_header(&l, &t, h);
+    CHECK_EQ(strlen(info_text(h, "INAM")), cjk_count * 3);
     CHECK_EQ(strlen(info_text(h, "IGNR")), FLAC_TAG_MAX);
 }
 

@@ -45,7 +45,7 @@ DIST   := build/dist
 SRCS_common  := src/main.c src/io_hooks.c src/vfile.c src/cpu_clock.c src/hook.c src/kstack.c \
                 src/mem.c src/flac_meta.c src/flac_decoder.c src/drflac_impl.c \
                 src/wav.c src/path.c src/jpeg.c src/cover.c src/xmb_patch.c src/xmb_cover.c \
-                src/xmb_tramp.c src/xmb_codec.c src/flac_names.c \
+                src/xmb_tramp.c src/xmb_codec.c src/xmb_utf8.c src/flac_names.c \
                 src/rco_icon.c src/flac_icon_data.c
 SRCS_debug   := src/log.c
 SRCS_release :=

@@ -42,7 +42,7 @@ typedef enum {
     FLAC_TAG_COUNT
 } FlacTagId;
 
-#define FLAC_TAG_MAX 127            /* bytes per value, NUL excluded */
+#define FLAC_TAG_MAX 255            /* bytes per value, NUL excluded */
 
 /* UTF-8 values as found in the file, "" when absent. The first value of
  * each field wins; longer values are cut at a character boundary. */

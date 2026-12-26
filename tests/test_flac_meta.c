@@ -175,10 +175,10 @@ static void tags_layout(void)
 
 static void tags_values(void)
 {
-    /* 126 ASCII bytes, then a 2-byte character that does not fit in 127. */
-    char title[200] = "TITLE=";
-    memset(title + 6, 'a', 126);
-    strcpy(title + 6 + 126, "\xC3\xA9tail");
+    /* FLAC_TAG_MAX - 1 ASCII bytes, then a 2-byte character that does not fit. */
+    char title[FLAC_TAG_MAX + 64] = "TITLE=";
+    memset(title + 6, 'a', FLAC_TAG_MAX - 1);
+    strcpy(title + 6 + FLAC_TAG_MAX - 1, "\xC3\xA9tail");
     static const char *const odd[] = {
         "NOEQUALSSIGN", "GENRE=", "ARTIST=Bj\xC3\xB6rk", "ALBUM=a\0b", NULL,
     };
@@ -187,7 +187,7 @@ static void tags_values(void)
 
     const char *const c[] = { title, NULL };
     CHECK_EQ(tags_of(&f, c, 4096, &t), FLAC_OK);
-    CHECK_EQ(strlen(t.value[FLAC_TAG_TITLE]), 126);             /* cut before the character */
+    CHECK_EQ(strlen(t.value[FLAC_TAG_TITLE]), FLAC_TAG_MAX - 1); /* cut before the character */
 
     f.size = 0;
     CHECK_EQ(tags_of(&f, odd, 4096, &t), FLAC_OK);

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Native UTF-8 decoding for WAV `LIST/INFO` tags on firmware 6.60/6.61 by
+  switching `music_browser.prx`'s four tag constructor calls from `0x00F0`
+  to `0x3084` (already used by MP3 ID3v2.4), allowing CJK and other
+  Unicode metadata to display without a trampoline (thanks @Zsdhak1).
+
 ### Changed
 
 - A FLAC track's Information shows the bits per sample and channels of the
