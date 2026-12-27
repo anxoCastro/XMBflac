@@ -137,6 +137,7 @@ make test               # host unit tests (no PSP toolchain needed)
 | `src/vfile.c` | Virtual WAV files (open files, read, seek) |
 | `src/flac_decoder.c` | Decodes FLAC to the WAV's 16-bit PCM (wraps dr_flac) |
 | `src/drflac_config.h`, `src/drflac_impl.c` | dr_flac configuration and build |
+| `src/cpu_clock.c` | Keeps the CPU fast enough while a FLAC track plays with the screen off |
 | `src/kstack.c` | Runs deep code on an extended kernel stack |
 | `src/mem.c` | Memory allocation for the decoder |
 | `src/flac_meta.c` | Reads the FLAC STREAMINFO block and tags |

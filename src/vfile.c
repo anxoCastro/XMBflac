@@ -258,13 +258,6 @@ typedef struct {
     u32 len;
 } PcmJob;
 
-/* Decoder step hook: on the extended stack, k1 = 0, lock held. */
-static void clock_step(void *arg)
-{
-    (void)arg;
-    cpu_clock_hold();
-}
-
 /* On the extended stack, k1 = 0, lock held. */
 static int pcm_job(void *arg)
 {
@@ -276,9 +269,7 @@ static int pcm_job(void *arg)
         if (size > 0 && size <= 0xFFFFFFFFLL)
             v->decoder = flac_decoder_open(read_at, &v->reader, (u32)size);
         if (v->decoder) {
-            /* Checked before every decoding step: the screen may turn
-             * off, and the clock drop, in the middle of a read. */
-            flac_decoder_set_step_hook(v->decoder, clock_step, NULL);
+            cpu_clock_hold();           /* until the last decoder closes */
         } else {
             v->decoder_failed = true;
             LOG_E("cannot open decoder for fd %08X, playing silence", (unsigned)v->fd);

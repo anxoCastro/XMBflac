@@ -13,6 +13,7 @@ int main(void)
     test_wav();
     test_cover();
     test_xmb();
+    test_clock();
 
     if (g_test_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_test_failures);

@@ -2,23 +2,29 @@
 /*
  * XMBflac - a CPU clock floor while FLAC is being decoded.
  *
- * Callers serialise the calls (vfile's lock) and run with k1 = 0.
+ * With the screen off the XMB asks for a clock too low to decode FLAC. Its
+ * requests are hooked: while a track plays, one below the floor gets the
+ * floor instead, and any other passes as it is. So the XMB stays in charge
+ * of the clock, and the plugin never has to put anything back.
  */
 #ifndef XMBFLAC_CPU_CLOCK_H
 #define XMBFLAC_CPU_CLOCK_H
 
-#define CPU_CLOCK_FLOOR_MHZ 133
+/* The floor in MHz: one of the PLL's frequencies (see cpu_clock.c), as any
+ * other runs the PLL faster than the CPU needs. */
+#define CPU_CLOCK_FLOOR_MHZ 95
+
+/* Installs the hook. Call once at module start, before the XMB sets its first
+ * clock. Returns 0, or a negative value: then there is no floor. */
+int cpu_clock_install(void);
 
 /*
- * Raises the clock to the floor if it is below. Cheap when it is not: call
- * it often (vfile does before each decoding step), since the screen may
- * turn off at any moment. If raising fails or does not take, it is not
- * tried again until cpu_clock_release.
+ * Puts the floor on and takes it off. If the XMB's last request was below the
+ * floor (the screen is off), the clock changes right away, which can take a
+ * tenth of a second or more. The caller serialises the calls (vfile's lock)
+ * and runs with k1 = 0.
  */
 void cpu_clock_hold(void);
-
-/* Playback is over: puts back the clock the system had set, unless the
- * system has set another one since. */
 void cpu_clock_release(void);
 
 /* The current CPU clock in MHz, for logging. */

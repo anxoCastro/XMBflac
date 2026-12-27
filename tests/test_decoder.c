@@ -206,26 +206,14 @@ static int read_matches(FlacDecoder *d, const Buffer *pcm, uint32_t offset, uint
     return ok;
 }
 
-static void count_step(void *arg)
-{
-    ++*(uint32_t *)arg;
-}
-
-static void check_sequential(Buffer *flac, const Buffer *pcm, unsigned channels)
+static void check_sequential(Buffer *flac, const Buffer *pcm)
 {
     FlacDecoder *d = flac_decoder_open(memory_read, flac, flac->size);
     CHECK(d != NULL);
     if (!d)
         return;
-    uint32_t steps = 0;
-    flac_decoder_set_step_hook(d, count_step, &steps);
     for (uint32_t off = 0; off < pcm->size + 65536; off += 65536)
         CHECK(read_matches(d, pcm, off, 65536, 0));
-
-    /* Decoding in steps changes nothing (no seeks above), and the hook
-     * runs at least once per step. */
-    uint32_t frames = pcm->size / (channels * 2);
-    CHECK(steps >= frames / FLAC_DECODER_STEP_FRAMES);
 
     FlacDecoderStats st;
     flac_decoder_stats(d, &st);
@@ -269,7 +257,7 @@ static void run_case(const Case *c, const char *dir)
     }
 
     check_metadata(c, &flac);
-    check_sequential(&flac, &pcm, c->channels);
+    check_sequential(&flac, &pcm);
     check_random(&flac, &pcm);
 
     Buffer broken = with_broken_seek_table(&flac, c->rate);

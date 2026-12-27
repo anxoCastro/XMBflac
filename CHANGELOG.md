@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- With the screen off, the CPU is kept at 95 MHz instead of 133 MHz while a
+  FLAC track plays (#7, suggested by @NBA2K1).
 - A FLAC track's Information shows the bits per sample and channels of the
   file itself (for example "FLAC 24 bits 2 ch.") instead of always 16 bits.
   Playback is still 16-bit, as the PSP's audio output is.
@@ -27,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The XMB no longer stays very slow after stopping a FLAC track just as the
+  screen turns on. The plugin now adjusts the XMB's own clock requests,
+  instead of changing the clock and putting it back.
 - FLAC files no longer risk disappearing from the music list when other
   plugins, such as game category plugins, keep several folders open: only
   the music folders (`MUSIC` and `PSP/MUSIC`) are tracked now, and other

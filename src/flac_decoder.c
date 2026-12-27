@@ -28,8 +28,6 @@ struct FlacDecoder {
     drflac *flac;
     uint32_t block_align;           /* bytes per PCM frame */
     uint64_t next_frame;            /* where the previous read ended */
-    FlacStepFn step_fn;
-    void *step_arg;
     FlacDecoderStats stats;
     uint8_t window[WINDOW_SIZE];
     int16_t bounce[BOUNCE_FRAMES * 2];
@@ -163,18 +161,10 @@ void flac_decoder_close(FlacDecoder *d)
     mem_free(d);
 }
 
-void flac_decoder_set_step_hook(FlacDecoder *d, FlacStepFn fn, void *arg)
-{
-    d->step_fn = fn;
-    d->step_arg = arg;
-}
-
 /* Decodes up to `frames` frames starting at `frame`. Returns how many. */
 static uint32_t decode(FlacDecoder *d, uint64_t frame, int16_t *out, uint32_t frames)
 {
     drflac *flac = d->flac;
-    if (d->step_fn)
-        d->step_fn(d->step_arg);
     if (frame >= flac->totalPCMFrameCount)
         return 0;
     if (frame != d->next_frame)
@@ -201,8 +191,6 @@ void flac_decoder_read_pcm(FlacDecoder *d, uint32_t offset, void *dst, uint32_t 
         if (skip == 0 && len >= ba && ((uintptr_t)out & 1) == 0) {
             /* Whole frames straight into the caller's buffer. */
             frames = len / ba;
-            if (frames > FLAC_DECODER_STEP_FRAMES)
-                frames = FLAC_DECODER_STEP_FRAMES;
             got = decode(d, frame, (int16_t *)out, frames);
             n = frames * ba;
             memset(out + got * ba, 0, n - got * ba);

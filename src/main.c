@@ -3,13 +3,14 @@
  * XMBflac - FLAC playback for the PSP XMB music player (ARK-4 VSH plugin).
  *
  * Module entry points: set up the logger and the decoder, install the I/O
- * hooks, and patch the XMB's music modules as they load.
+ * and clock hooks, and patch the XMB's music modules as they load.
  */
 #define LOG_TAG "main"
 
 #include <pspkernel.h>
 #include <string.h>
 
+#include "cpu_clock.h"
 #include "io_hooks.h"
 #include "kstack.h"
 #include "xmb_patch.h"
@@ -53,6 +54,8 @@ int module_start(SceSize args, void *argp)
         LOG_E("I/O hooks not installed, FLAC files will not be shown");
         return 0;
     }
+    if (cpu_clock_install() < 0)
+        LOG_E("no CPU clock floor, FLAC may stutter with the screen off");
     xmb_patch_install();
     return 0;
 }

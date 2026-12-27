@@ -27,15 +27,6 @@ FlacDecoder *flac_decoder_open(FlacReadFn read, void *ctx, uint32_t file_size);
 
 void flac_decoder_close(FlacDecoder *d);
 
-/* Called before each step of at most FLAC_DECODER_STEP_FRAMES frames that
- * flac_decoder_read_pcm decodes, so the caller can react within a read
- * (vfile keeps a CPU clock floor with it). */
-#define FLAC_DECODER_STEP_FRAMES 2048
-typedef void (*FlacStepFn)(void *arg);
-
-/* NULL `fn` removes the hook. */
-void flac_decoder_set_step_hook(FlacDecoder *d, FlacStepFn fn, void *arg);
-
 /*
  * Fills `dst` with bytes [offset, offset + len) of the PCM stream. Any
  * offset and alignment work. Past the end of the stream, or where the file
