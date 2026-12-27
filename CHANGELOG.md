@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugins, such as game category plugins, keep several folders open: only
   the music folders (`MUSIC` and `PSP/MUSIC`) are tracked now, and other
   folders see FLAC files as they are (#5, reported by @NBA2K1).
+- The PSP no longer freezes now and then when a screen opens, such as when
+  starting to play a track, while the XMB loads a large progressive JPEG
+  cover: the cover could leave the XMB without memory.
 
 ## [1.0.1] - 2026-12-02
 

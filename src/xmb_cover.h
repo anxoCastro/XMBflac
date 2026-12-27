@@ -3,10 +3,11 @@
  * XMBflac - XMB patches that make it show the cover of the virtual WAVs.
  *
  * The XMB only looks for cover art in MP3, MP4 and WMA files, and limits
- * images to 720x720. Three features, for firmware 6.60/6.61:
+ * images to 720x720. Four features, for firmware 6.60/6.61:
  *
  *  - image limit: 720 -> COVER_MAX_DIM, in content_browser and
  *    music_browser;
+ *  - decoder memory: larger covers must leave enough for the XMB's screens;
  *  - folder cover: the folder view's cover selector also answers WAV
  *    tracks, with the fixed cover slot (see wav.h);
  *  - track cover: the WAV track class gets the cover resource that MP3

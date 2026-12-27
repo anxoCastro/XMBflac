@@ -44,6 +44,38 @@ static void patch_image_limit(SceModule *mod, const u32 *sites)
     LOG_I("image limit in %s: 720 -> %d", mod->modname, COVER_MAX_DIM);
 }
 
+/* ------------------------------------------------------ decoder memory */
+
+/*
+ * To show a progressive JPEG, content_browser holds all its coefficients in
+ * memory: 6 MB for 1000x1000 pixels without chroma subsampling. Its libjpeg
+ * takes blocks over 128 KiB from scePaf's heap, about 10 MB that the whole
+ * XMB shares, if 128 KiB would still be free there, and from its own heap if
+ * not. If neither has room, there is no image.
+ *
+ * Covers of up to 720x720 left enough for the rest of the XMB. Larger ones
+ * may not, and the XMB crashes if it cannot allocate its next screen. So
+ * leave more free. At +0x25648, with the size in a0:
+ *
+ *   lui  v1,2              128 KiB
+ *   ...
+ *   addu v1,a0,v1          is there a free block this large?
+ */
+#define DECODER_SPARE_SITE  0x25648
+#define DECODER_SPARE       0x200000    /* bytes, a multiple of 64 KiB */
+
+static void patch_decoder_memory(SceModule *mod)
+{
+    const PatchWord expect[] = {
+        { DECODER_SPARE_SITE, LUI(R_V1, 0x20000 >> 16) },
+        { DECODER_SPARE_SITE + 12, ADDU(R_V1, R_A0, R_V1) },
+    };
+    if (!patch_expect(mod, "decoder memory", expect, 2))
+        return;
+    patch_write(mod, DECODER_SPARE_SITE, LUI(R_V1, DECODER_SPARE >> 16));
+    LOG_I("decoder memory: leaves %d KiB free for the XMB", DECODER_SPARE / 1024);
+}
+
 /* ------------------------------------------------------------- folders */
 
 /*
@@ -160,6 +192,7 @@ void xmb_cover_on_module_start(SceModule *mod)
 {
     if (strcmp(mod->modname, XMB_CONTENT_BROWSER) == 0) {
         patch_image_limit(mod, k_limit_content_browser);
+        patch_decoder_memory(mod);
     } else if (strcmp(mod->modname, XMB_MUSIC_BROWSER) == 0) {
         patch_image_limit(mod, k_limit_music_browser);
         patch_folder_cover(mod);
