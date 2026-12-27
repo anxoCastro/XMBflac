@@ -33,6 +33,7 @@
 #include "log.h"
 #include "mem.h"
 #include "vfile.h"
+#include "xmb_utf8.h"
 
 #define VFILE_MAX   8
 #define FD_FREE     (-1)
@@ -182,7 +183,8 @@ static int open_job(void *arg)
                                        &picture);
     if (ms != FLAC_OK)
         LOG_W("cannot read metadata (%d): %s", ms, job->path);
-    wav_write_header(&v->layout, &tags, v->header);
+    wav_write_header(&v->layout, &tags,
+                     xmb_utf8_active() ? WAV_TEXT_UTF8 : WAV_TEXT_LATIN1, v->header);
     wav_write_data_header(&v->layout, v->data_header);
     if (!cover_prepare(read_at, &reader, &picture, WAV_COVER_SLOT, &v->cover) && picture.length)
         LOG_D("cover not usable (%u bytes): %s", (unsigned)picture.length, job->path);

@@ -52,17 +52,24 @@ typedef enum {
 
 bool wav_rate_supported(uint32_t rate);
 
+/* How the tags are written (see wav_write_header). */
+typedef enum {
+    WAV_TEXT_LATIN1,                    /* what the XMB reads on its own */
+    WAV_TEXT_UTF8,                      /* needs the patch in xmb_utf8.h */
+} WavTextEncoding;
+
 /* Computes the virtual WAV for a FLAC stream. */
 WavStatus wav_layout_for(const FlacStreamInfo *flac, WavLayout *layout);
 
 /*
  * Writes the WAV_HEADER_SIZE bytes before the cover for `layout`. `tags` (may be
  * NULL) become a LIST/INFO chunk: TITLE -> INAM, ARTIST -> IART, ALBUM ->
- * IPRD, DATE -> ICRD (the year only), GENRE -> IGNR. The XMB reads them
- * as Latin-1: other characters are replaced by an ASCII look-alike (dashes,
- * typographic quotes, ellipsis) or '?'.
+ * IPRD, DATE -> ICRD (the year only), GENRE -> IGNR. In UTF-8, invalid
+ * bytes are replaced by '?'. In Latin-1, so are the characters it lacks,
+ * except for a few with an ASCII look-alike (dashes, typographic quotes,
+ * ellipsis).
  */
-void wav_write_header(const WavLayout *layout, const FlacTags *tags,
+void wav_write_header(const WavLayout *layout, const FlacTags *tags, WavTextEncoding enc,
                       uint8_t out[WAV_HEADER_SIZE]);
 
 /* Writes the "data" chunk header that follows the cover slot. */

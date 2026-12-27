@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * XMBflac - trampoline code for the XMB patches (xmb_cover.c, xmb_codec.c).
+ * XMBflac - trampoline code for the XMB patches (xmb_cover.c, xmb_codec.c,
+ * xmb_utf8.c).
  * Pure: addresses come in as parameters, so the code can be checked on the
  * host. Each builder returns the words written, or 0 if `capacity` is too
  * small.
@@ -108,5 +109,18 @@ uint32_t tramp_texture_load(uint32_t *code, uint32_t capacity, uint32_t assign,
  * textures: frees ours too, then makes the call. */
 uint32_t tramp_texture_release(uint32_t *code, uint32_t capacity, uint32_t assign,
                                uint32_t holders);
+
+/* ------------------------------------------------------ WAV tag text */
+
+#define XMB_TEXT_LOCALE         0x00F0  /* the system's code page */
+#define XMB_TEXT_UTF8           0x3084
+
+/*
+ * Goes before the string constructor `ctor`(a0, a1 = text, a2 = bytes,
+ * a3 = encoding): makes a3 XMB_TEXT_UTF8 if the text, up to its NUL or a2
+ * bytes, is valid UTF-8 with some character outside ASCII. Any other text
+ * keeps its encoding. Only uses t0-t7.
+ */
+uint32_t tramp_text_encoding(uint32_t *code, uint32_t capacity, uint32_t ctor);
 
 #endif /* XMBFLAC_XMB_TRAMP_H */

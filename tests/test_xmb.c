@@ -588,6 +588,102 @@ static void rco(void)
     CHECK(rco_icon_data[0] >= 5 && rco_icon_data[0] <= 7);
 }
 
+/* --------------------------------------------------- WAV tag text */
+
+/* RFC 3629, written apart from the trampoline: valid and not only ASCII. */
+static bool is_utf8_text(const uint8_t *p, uint32_t len)
+{
+    bool wide = false;
+    uint32_t i = 0;
+    while (i < len && p[i]) {
+        uint32_t c = p[i], n = c < 0x80 ? 0 : c >> 5 == 6 ? 1 : c >> 4 == 14 ? 2 : c >> 3 == 30 ? 3 : 9;
+        static const uint32_t k_min[] = { 0, 0x80, 0x800, 0x10000 };
+        if (n == 9 || n >= len - i)
+            return false;
+        c = n ? c & (0x3F >> n) : c;
+        for (uint32_t k = 1; k <= n; k++) {
+            if ((p[i + k] & 0xC0) != 0x80)
+                return false;
+            c = c << 6 | (p[i + k] & 0x3F);
+        }
+        if (c < k_min[n] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000))
+            return false;
+        wide |= n > 0;
+        i += n + 1;
+    }
+    return wide;
+}
+
+/* The encoding the constructor gets for `len` bytes of text at `at`. */
+static uint32_t encoding_at(MipsSim *s, uint32_t at, uint32_t len)
+{
+    const uint32_t args[4] = { 0x1234, at, len, XMB_TEXT_LOCALE };
+    uint32_t v0 = sim_call(s, SIM_WRAP, args);
+    CHECK(s->error == NULL);
+    CHECK_EQ(s->r[R_A0], 0x1234);
+    CHECK_EQ(s->r[R_A1], at);
+    CHECK_EQ(s->r[R_A2], len);
+    return v0;
+}
+
+static uint32_t encoding(MipsSim *s, const void *text, uint32_t len)
+{
+    memcpy(sim_ptr(s, SIM_DATA, len), text, len);
+    return encoding_at(s, SIM_DATA, len);
+}
+
+static void text_encoding(void)
+{
+    static MipsSim s;
+    uint32_t code[72];
+    const uint32_t ctor[] = { JR(R_RA), MOVE(R_V0, R_A3) };
+    uint32_t n = tramp_text_encoding(code, 72, SIM_ORIG);
+    CHECK(n > 0);
+    CHECK_EQ(tramp_text_encoding(code, n - 1, SIM_ORIG), 0);
+    CHECK_EQ(tramp_text_encoding(code, 72, SIM_ORIG), n);
+    sim_init(&s);
+    load_code(&s, SIM_WRAP, code, n);
+    load_code(&s, SIM_ORIG, ctor, 2);
+
+#define ENCODING(text) encoding(&s, text, sizeof(text))     /* with the NUL */
+    CHECK_EQ(ENCODING("Plain"), XMB_TEXT_LOCALE);
+    CHECK_EQ(ENCODING(""), XMB_TEXT_LOCALE);
+    CHECK_EQ(ENCODING("Canci\xC3\xB3n \xC3\x81"), XMB_TEXT_UTF8);
+    CHECK_EQ(ENCODING("\xE6\x99\xB4\xE5\xA4\xA9"), XMB_TEXT_UTF8);
+    CHECK_EQ(ENCODING("\xF0\x9F\x8E\xB5"), XMB_TEXT_UTF8);
+    CHECK_EQ(ENCODING("Canci\xF3n \xC1\xC9\xCD\xD3\xDA \xD1 \xFC"), XMB_TEXT_LOCALE);
+    CHECK_EQ(ENCODING("Artista \xD1" "and\xFA"), XMB_TEXT_LOCALE);
+    CHECK_EQ(ENCODING("Caf\xE9"), XMB_TEXT_LOCALE);
+    CHECK_EQ(ENCODING("\xC3\xB3 and \xF3"), XMB_TEXT_LOCALE);     /* mixed */
+    CHECK_EQ(ENCODING("\xC3\xB3\0\xF3"), XMB_TEXT_UTF8);          /* up to the NUL */
+#undef ENCODING
+
+    /* No text; no NUL, at the very end of memory; cut in a character. */
+    CHECK_EQ(encoding_at(&s, 0, 8), XMB_TEXT_LOCALE);
+    CHECK_EQ(encoding_at(&s, SIM_DATA, 0), XMB_TEXT_LOCALE);
+    const uint32_t last = SIM_BASE + SIM_SIZE - 3;
+    memcpy(sim_ptr(&s, last, 3), "\xE6\x99\xB4", 3);
+    CHECK_EQ(encoding_at(&s, last, 3), XMB_TEXT_UTF8);
+    memcpy(sim_ptr(&s, last, 3), "a\xE6\x99", 3);
+    CHECK_EQ(encoding_at(&s, last, 3), XMB_TEXT_LOCALE);
+
+    /* Every lead and second byte, then edge values for the others. */
+    static const uint8_t k_edge[] = { 0x00, 0x41, 0x7F, 0x80, 0xBF, 0xC0, 0xFF };
+    enum { EDGES = sizeof(k_edge) };
+    for (uint32_t i = 0; i < 0x10000 * EDGES * EDGES; i++) {
+        uint32_t e = i >> 16;
+        const uint8_t t[5] = { i >> 8, i, k_edge[e / EDGES], k_edge[e % EDGES], 0 };
+        if (t[0] < 0x7F || (t[0] >= 0x81 && t[0] < 0xC0))
+            continue;                               /* all alike */
+        uint32_t want = is_utf8_text(t, sizeof(t)) ? XMB_TEXT_UTF8 : XMB_TEXT_LOCALE;
+        if (encoding(&s, t, sizeof(t)) != want) {
+            fprintf(stderr, "  text %02X %02X %02X %02X\n", t[0], t[1], t[2], t[3]);
+            CHECK(!"wrong encoding");
+            return;
+        }
+    }
+}
+
 void test_xmb(void)
 {
     encoder();
@@ -600,5 +696,6 @@ void test_xmb(void)
     icon_slot();
     textures();
     slot_address();
+    text_encoding();
     rco();
 }

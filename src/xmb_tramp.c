@@ -440,3 +440,80 @@ uint32_t tramp_texture_release(uint32_t *code, uint32_t capacity, uint32_t assig
 
     return a.overflow ? 0 : a.count;
 }
+
+/* ------------------------------------------------------ WAV tag text */
+
+uint32_t tramp_text_encoding(uint32_t *code, uint32_t capacity, uint32_t ctor)
+{
+    /* Lead bytes whose second byte has a narrower range than 80..BF: no
+     * overlong forms, surrogates or code points over U+10FFFF. */
+    static const struct { uint8_t lead, low, count; } k_narrow[] = {
+        { 0xE0, 0xA0, 0x20 }, { 0xED, 0x80, 0x20 }, { 0xF0, 0x90, 0x30 }, { 0xF4, 0x80, 0x10 },
+    };
+    MipsAsm a;
+    mips_init(&a, code, capacity);
+
+    /* t0 = next byte, t1 = bytes left, t6 = encoding if the text is valid. */
+    uint32_t no_text = mips_emit(&a, BEQZ(R_A1, 0));
+    mips_emit(&a, MOVE(R_T0, R_A1));
+    mips_emit(&a, MOVE(R_T1, R_A2));
+    mips_emit(&a, MOVE(R_T6, R_A3));
+
+    uint32_t loop = mips_here(&a);
+    uint32_t end = mips_emit(&a, BEQZ(R_T1, 0));
+    mips_emit(&a, NOP);
+    mips_emit(&a, LBU(R_T2, 0, R_T0));
+    uint32_t nul = mips_emit(&a, BEQZ(R_T2, 0));
+    mips_emit(&a, ADDIU(R_T1, R_T1, -1));
+    mips_emit(&a, SLTIU(R_T7, R_T2, 0x80));
+    mips_emit_to(&a, BNEZ(R_T7, 0), loop);              /* ASCII */
+    mips_emit(&a, ADDIU(R_T0, R_T0, 1));
+
+    /* A lead byte, C2..F4: t3 = bytes that follow. */
+    mips_emit(&a, ADDIU(R_T7, R_T2, -0xC2));
+    mips_emit(&a, SLTIU(R_T7, R_T7, 0xF5 - 0xC2));
+    uint32_t bad_lead = mips_emit(&a, BEQZ(R_T7, 0));
+    mips_emit(&a, SLTIU(R_T3, R_T2, 0xE0));
+    mips_emit(&a, SLTIU(R_T7, R_T2, 0xF0));
+    mips_emit(&a, ADDU(R_T3, R_T3, R_T7));
+    mips_emit(&a, LI(R_T7, 3));
+    mips_emit(&a, SUBU(R_T3, R_T7, R_T3));
+
+    /* The next byte must be one of the t5 values from -t4 on. */
+    mips_emit(&a, LI(R_T4, -0x80));
+    mips_emit(&a, LI(R_T5, 0x40));
+    for (uint32_t i = 0; i < sizeof(k_narrow) / sizeof(k_narrow[0]); i++) {
+        mips_emit(&a, LI(R_T7, k_narrow[i].lead));
+        uint32_t skip = mips_emit(&a, BNE(R_T2, R_T7, 0));
+        mips_emit(&a, NOP);
+        mips_emit(&a, LI(R_T4, -k_narrow[i].low));
+        mips_emit(&a, LI(R_T5, k_narrow[i].count));
+        mips_bind(&a, skip);
+    }
+    uint32_t next = mips_here(&a);
+    uint32_t cut = mips_emit(&a, BEQZ(R_T1, 0));        /* incomplete */
+    mips_emit(&a, ADDIU(R_T1, R_T1, -1));
+    mips_emit(&a, LBU(R_T7, 0, R_T0));
+    mips_emit(&a, ADDIU(R_T0, R_T0, 1));
+    mips_emit(&a, ADDU(R_T7, R_T7, R_T4));
+    mips_emit(&a, SLTU(R_T7, R_T7, R_T5));
+    uint32_t bad_next = mips_emit(&a, BEQZ(R_T7, 0));
+    mips_emit(&a, LI(R_T4, -0x80));
+    mips_emit(&a, ADDIU(R_T3, R_T3, -1));
+    mips_emit_to(&a, BNEZ(R_T3, 0), next);
+    mips_emit(&a, LI(R_T5, 0x40));
+    mips_emit_to(&a, B(0), loop);
+    mips_emit(&a, LI(R_T6, XMB_TEXT_UTF8));
+
+    mips_bind(&a, end);
+    mips_bind(&a, nul);
+    mips_emit(&a, MOVE(R_A3, R_T6));
+    mips_bind(&a, no_text);
+    mips_bind(&a, bad_lead);
+    mips_bind(&a, cut);
+    mips_bind(&a, bad_next);
+    mips_emit(&a, J(ctor));                             /* returns to the caller */
+    mips_emit(&a, NOP);
+
+    return a.overflow ? 0 : a.count;
+}
