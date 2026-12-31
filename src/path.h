@@ -19,6 +19,9 @@
  */
 bool path_wav_to_flac(const char *path, char *out, size_t out_size);
 
+/* Whether path_wav_to_flac() would do, but for the size of its buffer. */
+bool path_is_wav(const char *path);
+
 /*
  * Whether `path` is a folder the XMB plays music from, or one inside it:
  * MUSIC or PSP/MUSIC at the root of ms0: or ef0:, in any case, with or

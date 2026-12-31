@@ -15,8 +15,9 @@
  * Opening also runs on the extended stack: it reads the tags and the
  * picture's headers, through a 4 KiB buffer, to build the header and the
  * cover slot. The XMB opens each track it lists about five times, so what
- * this finds out is kept in RAM (meta_cache.h). The cover bytes themselves
- * are read from the FLAC when the XMB reads the slot, 64 KiB at a time.
+ * this finds out is kept in RAM (meta_cache.h), and a known file is not even
+ * opened until the XMB reads its cover or its audio. The cover bytes are read
+ * from the FLAC when the XMB reads the slot, 64 KiB at a time.
  */
 #define LOG_TAG "vfile"
 
@@ -33,12 +34,14 @@
 #include "log.h"
 #include "mem.h"
 #include "meta_cache.h"
+#include "path.h"
 #include "vfile.h"
 #include "xmb_utf8.h"
 
 #define VFILE_MAX   8
 #define FD_FREE     (-1)
 #define FD_RESERVED (-2)            /* being set up by vfile_open */
+#define VFD_BASE    0x3F100000u     /* fds of our own, unlike the kernel's */
 
 /* Opening reads the file through a buffer of this size. The window of the
  * metadata parser only copies from it. */
@@ -63,7 +66,10 @@ typedef struct {
 } FdReader;
 
 typedef struct {
-    volatile SceUID fd;             /* backing FLAC fd, or FD_FREE */
+    volatile SceUID fd;             /* see next_vfd; FD_RESERVED, or FD_FREE */
+    SceUID real_fd;                 /* of the FLAC, or -1 until it is needed */
+    u64 path_hash;
+    char path[PATH_MAX_LEN];
     u32 pos;
     WavLayout layout;
     u8 header[WAV_HEADER_SIZE];
@@ -79,8 +85,15 @@ typedef struct {
 
 static VFile g_files[VFILE_MAX];
 static SceUID g_lock = -1;
+static u32 g_vfd_gen;
 static const IoFuncs *g_io;
 static MetaCache *g_cache;          /* see cache_get */
+
+static struct {
+    u64 path_hash;                  /* of the FLAC; 0: none */
+    u32 offset, length;             /* the part of it in data */
+    u8 *data;
+} g_ahead;                          /* see read_ahead */
 
 /* ----------------------------------------------------------------- lock */
 
@@ -106,6 +119,13 @@ static VFile *find(SceUID fd)
         if (g_files[i].fd == fd)
             return &g_files[i];
     return NULL;
+}
+
+/* Caller holds the lock. An fd for a file of the table, unlike its last ones. */
+static SceUID next_vfd(const VFile *v)
+{
+    g_vfd_gen++;
+    return (SceUID)(VFD_BASE | (g_vfd_gen & 0xFFFFu) << 4 | (u32)(v - g_files));
 }
 
 /* --------------------------------------------------------------- probing */
@@ -152,29 +172,42 @@ static MetaCache *cache_get(void)
     return g_cache;
 }
 
-/* k1 = 0. The STREAMINFO of a file, all zeros if it has none. False if it could
- * not be read, which says nothing of the file. */
-static bool read_info(const char *path, FlacStreamInfo *info)
+typedef struct {
+    const char *path;
+    FlacStreamInfo *info;           /* all zeros, and so left if it is not a FLAC */
+} InfoJob;
+
+/* On the extended stack, k1 = 0. Returns -1 if the file could not be read, which
+ * says nothing of it. */
+static int info_job(void *arg)
 {
-    memset(info, 0, sizeof(*info));
-    SceUID fd = g_io->open(path, PSP_O_RDONLY, 0);
+    const InfoJob *job = arg;
+    SceUID fd = g_io->open(job->path, PSP_O_RDONLY, 0);
     if (fd < 0)
-        return false;
+        return -1;
     FdReader reader = { .io = g_io, .fd = fd };
-    FlacStatus fs = flac_read_streaminfo(read_at, &reader, info);
+    FlacStatus fs = flac_read_streaminfo(read_at, &reader, job->info);
     g_io->close(fd);
     if (fs != FLAC_OK) {
-        LOG_D("not a FLAC (%d): %s", fs, path);
-        memset(info, 0, sizeof(*info));
+        LOG_D("not a FLAC (%d): %s", fs, job->path);
+        memset(job->info, 0, sizeof(*job->info));
     }
-    return !reader.failed;
+    return reader.failed ? -1 : 0;
 }
 
-/* As FAT does. */
+/* As FAT does, from 1980 and every two seconds. */
 static u32 pack_time(const ScePspDateTime *t)
 {
     return (u32)(t->year - 1980) << 25 | (u32)t->month << 21 | (u32)t->day << 16 |
            (u32)t->hour << 11 | (u32)t->minute << 5 | (u32)t->second / 2;
+}
+
+static ScePspDateTime unpack_time(u32 t)
+{
+    return (ScePspDateTime){
+        .year = (u16)(1980 + (t >> 25)), .month = t >> 21 & 15, .day = t >> 16 & 31,
+        .hour = t >> 11 & 31, .minute = t >> 5 & 63, .second = (t & 31) * 2,
+    };
 }
 
 int vfile_probe(const char *flac_path, const SceIoStat *stat, WavLayout *layout,
@@ -189,19 +222,59 @@ int vfile_probe(const char *flac_path, const SceIoStat *stat, WavLayout *layout,
 
     lock();
     MetaCache *c = cache_get();
-    const MetaFile *known = c ? meta_cache_find(c, hash, file_size, mtime) : NULL;
-    if (known)
-        *info = known->info;
+    MetaFile *file = c ? meta_cache_find(c, hash, file_size, mtime) : NULL;
+    *info = file ? file->info : (FlacStreamInfo){ 0 };
     unlock();
 
-    if (!known && read_info(flac_path, info) && c) {
+    InfoJob job = { flac_path, info };
+    if (!file && kstack_run(info_job, &job) == 0 && c) {
         lock();
-        meta_cache_add(c, hash, file_size, mtime, info);
+        file = meta_cache_add(c, hash, file_size, mtime, info);
+        file->ctime = pack_time(&stat->sce_st_ctime);
+        file->atime = pack_time(&stat->sce_st_atime);
+        file->mode = (u16)stat->st_mode;
+        file->attributes = (u16)stat->st_attr;
+        if (g_ahead.path_hash == hash)
+            g_ahead.path_hash = 0;      /* it was of the file as it was */
         unlock();
     }
     int ret = layout_for(flac_path, info, layout);
     k1_restore(k1);
     return ret;
+}
+
+void vfile_saw_wav(const char *wav_path)
+{
+    static const FlacStreamInfo none;
+    u32 k1 = k1_enter_kernel();
+    lock();
+    MetaCache *c = cache_get();
+    if (c)
+        meta_cache_add(c, meta_cache_hash_path(wav_path), 0, 0, &none);
+    unlock();
+    k1_restore(k1);
+}
+
+bool vfile_known(const char *wav_path, const char *flac_path, SceIoStat *stat)
+{
+    u32 k1 = k1_enter_kernel();
+    lock();
+    MetaCache *c = cache_get();
+    const MetaFile *file = NULL;
+    if (c && !meta_cache_find_path(c, meta_cache_hash_path(wav_path)))
+        file = meta_cache_find_path(c, meta_cache_hash_path(flac_path));
+    WavLayout layout;
+    bool known = file && file->mtime && wav_layout_for(&file->info, &layout) == WAV_OK;
+    if (known && stat) {
+        *stat = (SceIoStat){
+            .st_mode = file->mode, .st_attr = file->attributes, .st_size = layout.file_size,
+            .sce_st_ctime = unpack_time(file->ctime), .sce_st_atime = unpack_time(file->atime),
+            .sce_st_mtime = unpack_time(file->mtime),
+        };
+    }
+    unlock();
+    k1_restore(k1);
+    return known;
 }
 
 /* ------------------------------------------------------------ open files */
@@ -214,12 +287,6 @@ int vfile_init(const IoFuncs *io)
     g_lock = sceKernelCreateSema("xmbflac_vfile", 0, 1, 1, NULL);
     return g_lock < 0 ? g_lock : 0;
 }
-
-typedef struct {
-    VFile *file;
-    SceUID fd;
-    const char *path;
-} OpenJob;
 
 typedef struct {
     FdReader file;
@@ -253,11 +320,11 @@ typedef struct {
 } FlacMeta;
 
 /* k1 = 0. */
-static bool cached_meta(u64 hash, u32 file_size, FlacMeta *meta)
+static bool cached_meta(u64 path_hash, FlacMeta *meta)
 {
     lock();
     MetaCache *c = cache_get();
-    const MetaFile *known = c ? meta_cache_find(c, hash, file_size, 0) : NULL;
+    const MetaFile *known = c ? meta_cache_find_path(c, path_hash) : NULL;
     bool found = known && meta_cache_get_tags(c, known, &meta->tags);
     if (found) {
         meta->info = known->info;
@@ -267,13 +334,19 @@ static bool cached_meta(u64 hash, u32 file_size, FlacMeta *meta)
     return found;
 }
 
-/* On the extended stack, k1 = 0. Reads it from the file, and into the cache. */
-static bool read_meta(const OpenJob *job, u64 hash, u32 file_size, FlacMeta *meta)
+/* On the extended stack, k1 = 0. Reads it from the file, which stays open, and
+ * into the cache. */
+static bool read_meta(VFile *v, FlacMeta *meta)
 {
-    BufferedReader reader = { .file = { .io = g_io, .fd = job->fd } };
+    v->real_fd = g_io->open(v->path, PSP_O_RDONLY, 0);
+    if (v->real_fd < 0)
+        return false;
+    u32 file_size = (u32)g_io->lseek(v->real_fd, 0, PSP_SEEK_END);
+
+    BufferedReader reader = { .file = { .io = g_io, .fd = v->real_fd } };
     FlacStatus fs = flac_read_streaminfo(buffered_read, &reader, &meta->info);
     if (fs != FLAC_OK) {
-        LOG_D("not a FLAC (%d): %s", fs, job->path);
+        LOG_D("not a FLAC (%d): %s", fs, v->path);
         return false;
     }
     u8 window[META_WINDOW_SIZE];
@@ -281,22 +354,29 @@ static bool read_meta(const OpenJob *job, u64 hash, u32 file_size, FlacMeta *met
     fs = flac_read_metadata(buffered_read, &reader, &meta->info, window, sizeof(window),
                             &meta->tags, &picture);
     if (fs != FLAC_OK)
-        LOG_W("cannot read metadata (%d): %s", fs, job->path);
+        LOG_W("cannot read metadata (%d): %s", fs, v->path);
     if (!cover_prepare(buffered_read, &reader, &picture, WAV_COVER_SLOT, &meta->cover) &&
         picture.length)
-        LOG_D("cover not usable (%u bytes): %s", (unsigned)picture.length, job->path);
+        LOG_D("cover not usable (%u bytes): %s", (unsigned)picture.length, v->path);
 
     lock();
     MetaCache *c = cache_get();
     if (c && !reader.file.failed) {     /* else the next open tries again */
-        const MetaFile *listed = meta_cache_find(c, hash, file_size, 0);
-        MetaFile *file = meta_cache_add(c, hash, file_size, listed ? listed->mtime : 0,
-                                        &meta->info);
+        MetaFile *file = meta_cache_find(c, v->path_hash, file_size, 0);
+        if (file)
+            file->info = meta->info;
+        else
+            file = meta_cache_add(c, v->path_hash, file_size, 0, &meta->info);
         meta_cache_set_opened(c, file, &meta->cover, &meta->tags);
     }
     unlock();
     return true;
 }
+
+typedef struct {
+    VFile *file;                    /* reserved, with its path set */
+    SceUID fd;                      /* for the log */
+} OpenJob;
 
 /* On the extended stack, k1 = 0: layout, headers and cover of a reserved
  * slot. */
@@ -304,13 +384,11 @@ static int open_job(void *arg)
 {
     const OpenJob *job = arg;
     VFile *v = job->file;
-    u64 hash = meta_cache_hash_path(job->path);
-    u32 file_size = (u32)g_io->lseek(job->fd, 0, PSP_SEEK_END);
     FlacMeta meta;
-    bool cached = cached_meta(hash, file_size, &meta);
-    if (!cached && !read_meta(job, hash, file_size, &meta))
+    bool cached = cached_meta(v->path_hash, &meta);
+    if (!cached && !read_meta(v, &meta))
         return -1;
-    if (layout_for(job->path, &meta.info, &v->layout) != 0)
+    if (layout_for(v->path, &meta.info, &v->layout) != 0)
         return -1;
 
     v->cover = meta.cover;
@@ -318,64 +396,60 @@ static int open_job(void *arg)
                      xmb_utf8_active() ? WAV_TEXT_UTF8 : WAV_TEXT_LATIN1, v->header);
     wav_write_data_header(&v->layout, v->data_header);
     v->clock_floor_mhz = cpu_clock_floor_for(meta.info.sample_rate, meta.info.channels);
-    LOG_I("open fd %08X%s: in %u Hz/%u ch -> out %u Hz/%u ch (floor %d MHz), %u s, \"%s\", "
+    LOG_I("open vfd %08X%s: in %u Hz/%u ch -> out %u Hz/%u ch (floor %d MHz), %u s, \"%s\", "
           "cover %ux%u: %s",
           (unsigned)job->fd, cached ? " (cached)" : "", (unsigned)meta.info.sample_rate,
           (unsigned)meta.info.channels, (unsigned)v->layout.sample_rate,
           (unsigned)v->layout.channels, v->clock_floor_mhz,
           (unsigned)(v->layout.frames / v->layout.sample_rate), meta.tags.value[FLAC_TAG_TITLE],
-          (unsigned)v->cover.width, (unsigned)v->cover.height, job->path);
+          (unsigned)v->cover.width, (unsigned)v->cover.height, v->path);
     return 0;
 }
 
 SceUID vfile_open(const char *flac_path)
 {
-    u32 k1 = k1_enter_kernel();
-
-    SceUID fd = g_io->open(flac_path, PSP_O_RDONLY, 0);
-    if (fd < 0)
-        goto out;
+    size_t path_len = strnlen(flac_path, PATH_MAX_LEN);
+    if (path_len >= PATH_MAX_LEN)
+        return SCE_ERROR_ERRNO_ENOENT;
 
     lock();
     VFile *v = find(FD_FREE);
-    if (v)
+    SceUID fd = -1;
+    if (v) {
+        fd = next_vfd(v);
         v->fd = FD_RESERVED;
+    }
     unlock();
     if (!v) {
         LOG_W("too many open files, refusing %s", flac_path);
-        g_io->close(fd);
-        fd = SCE_ERROR_ERRNO_EMFILE;
-        goto out;
+        return SCE_ERROR_ERRNO_EMFILE;
     }
 
-    OpenJob job = { v, fd, flac_path };
-    if (kstack_run(open_job, &job) != 0) {
-        lock();
-        v->fd = FD_FREE;
-        unlock();
-        g_io->close(fd);
-        fd = SCE_ERROR_ERRNO_ENOENT;
-        goto out;
-    }
+    u32 k1 = k1_enter_kernel();
+    memcpy(v->path, flac_path, path_len + 1);
+    v->path_hash = meta_cache_hash_path(flac_path);
+    v->real_fd = -1;
+    OpenJob job = { v, fd };
+    bool ok = kstack_run(open_job, &job) == 0;
+    if (!ok && v->real_fd >= 0)
+        g_io->close(v->real_fd);
+    k1_restore(k1);
 
+    v->reader = (FdReader){ .io = g_io, .fd = v->real_fd };
     v->pos = 0;
-    v->reader = (FdReader){ .io = g_io, .fd = fd };
     v->decoder = NULL;
     v->decoder_failed = false;
     v->next_offset = 0;
     v->reads = v->read_us = v->max_read_us = 0;
     lock();
-    v->fd = fd;                         /* publishes the slot */
+    v->fd = ok ? fd : FD_FREE;          /* publishes the slot */
     unlock();
-
-out:
-    k1_restore(k1);
-    return fd;
+    return ok ? fd : (SceUID)SCE_ERROR_ERRNO_ENOENT;
 }
 
 bool vfile_owns(SceUID fd)
 {
-    if (fd < 0)
+    if (fd < 0 || ((u32)fd & 0xFFF00000u) != VFD_BASE)
         return false;
     for (int i = 0; i < VFILE_MAX; i++)
         if (g_files[i].fd == fd)
@@ -383,12 +457,25 @@ bool vfile_owns(SceUID fd)
     return false;
 }
 
+/* Lock held, k1 = 0. Opens the FLAC, for the first read that needs it. */
+static bool open_real_file(VFile *v)
+{
+    if (v->real_fd >= 0)
+        return true;
+    SceUID fd = g_io->open(v->path, PSP_O_RDONLY, 0);
+    if (fd < 0)
+        return false;
+    v->real_fd = fd;
+    v->reader = (FdReader){ .io = g_io, .fd = fd };
+    return true;
+}
+
 typedef struct {
     VFile *file;
     u8 *dst;
-    u32 offset;                     /* into the PCM data */
+    u32 offset;                     /* into the cover slot, or the audio */
     u32 len;
-} PcmJob;
+} ReadJob;
 
 /*
  * Sets the clock floor to the highest among the files being decoded. The XMB
@@ -417,16 +504,21 @@ static void update_clock_floor(void)
 /* On the extended stack, k1 = 0, lock held. */
 static int pcm_job(void *arg)
 {
-    PcmJob *job = arg;
+    const ReadJob *job = arg;
     VFile *v = job->file;
 
     if (!v->decoder && !v->decoder_failed) {
-        SceOff size = g_io->lseek(v->fd, 0, PSP_SEEK_END);
-        if (size > 0 && size <= 0xFFFFFFFFLL)
-            v->decoder = flac_decoder_open(read_at, &v->reader, (u32)size);
+        mem_free(g_ahead.data);         /* the XMB has the covers it shows */
+        g_ahead.data = NULL;
+        g_ahead.path_hash = 0;
+        if (open_real_file(v)) {
+            SceOff size = g_io->lseek(v->real_fd, 0, PSP_SEEK_END);
+            if (size > 0 && size <= 0xFFFFFFFFLL)
+                v->decoder = flac_decoder_open(read_at, &v->reader, (u32)size);
+        }
         if (!v->decoder) {
             v->decoder_failed = true;
-            LOG_E("cannot open decoder for fd %08X, playing silence", (unsigned)v->fd);
+            LOG_E("cannot open decoder for vfd %08X, playing silence", (unsigned)v->fd);
         }
     }
     /* The floor only changes at the first two reads, and stays until the
@@ -443,7 +535,7 @@ static int pcm_job(void *arg)
 static void read_pcm(VFile *v, u8 *dst, u32 offset, u32 len)
 {
     u32 start = sceKernelGetSystemTimeLow();
-    PcmJob job = { v, dst, offset, len };
+    ReadJob job = { v, dst, offset, len };
     if (kstack_run(pcm_job, &job) < 0)
         memset(dst, 0, len);
     u32 us = sceKernelGetSystemTimeLow() - start;
@@ -465,10 +557,10 @@ static void read_pcm(VFile *v, u8 *dst, u32 offset, u32 len)
 
 /*
  * The XMB reads the cover slot 8 KiB at a time, each read a seek and an
- * unaligned read on the Memory Stick. One aligned 64 KiB read ahead serves
- * eight of them. A single buffer is enough: the XMB loads one cover at a
- * time, and the lock is held. It belongs to the file it holds data of and
- * is freed when that file is closed.
+ * unaligned read on the Memory Stick. One aligned read of up to 64 KiB ahead
+ * serves eight of them. A single buffer is enough: the XMB loads one cover at a
+ * time, and the lock is held. It is kept between the XMB's opens of a track,
+ * and freed when one is played.
  */
 #define READ_AHEAD_SIZE 0x10000
 
@@ -476,28 +568,28 @@ static void read_pcm(VFile *v, u8 *dst, u32 offset, u32 len)
  * off the JPEG, so listing reads nothing from the FLAC for it. */
 _Static_assert(WAV_COVER_OFFSET + COVER_LEAD == 0x4000, "cover lead");
 
-static struct {
-    const VFile *owner;
-    u32 offset, length;             /* the part of the FLAC it holds */
-    u8 *data;
-} g_ahead;
-
 /* FlacReadFn for the cover bytes, over g_ahead. Lock held, k1 = 0. */
 static int read_ahead(void *ctx, uint32_t offset, void *buf, uint32_t len)
 {
     VFile *v = ctx;
     if (!g_ahead.data && !(g_ahead.data = mem_alloc(READ_AHEAD_SIZE)))
-        return read_at(&v->reader, offset, buf, len);
+        return open_real_file(v) ? read_at(&v->reader, offset, buf, len) : -1;
 
     u8 *out = buf;
     u32 done = 0;
     while (done < len) {
         u32 at = offset + done;
-        if (g_ahead.owner != v || at < g_ahead.offset ||
+        if (g_ahead.path_hash != v->path_hash || at < g_ahead.offset ||
             at - g_ahead.offset >= g_ahead.length) {
             u32 base = at & ~(u32)(READ_AHEAD_SIZE - 1);
-            int r = read_at(&v->reader, base, g_ahead.data, READ_AHEAD_SIZE);
-            g_ahead.owner = v;
+            if (!open_real_file(v))
+                break;
+            /* Up to the end of the cover: only audio comes next. */
+            u32 left = v->cover.offset + v->cover.length - base + SECTOR_SIZE - 1;
+            left &= ~(SECTOR_SIZE - 1u);
+            int r = read_at(&v->reader, base, g_ahead.data,
+                            left < READ_AHEAD_SIZE ? left : READ_AHEAD_SIZE);
+            g_ahead.path_hash = v->path_hash;
             g_ahead.offset = base;
             g_ahead.length = r > 0 ? (u32)r : 0;
             if (at - base >= g_ahead.length)
@@ -511,14 +603,12 @@ static int read_ahead(void *ctx, uint32_t offset, void *buf, uint32_t len)
     return (int)done;
 }
 
-/* Lock held. */
-static void read_ahead_release(const VFile *v)
+/* On the extended stack, k1 = 0, lock held. */
+static int cover_job(void *arg)
 {
-    if (g_ahead.owner != v)
-        return;
-    mem_free(g_ahead.data);
-    g_ahead.data = NULL;
-    g_ahead.owner = NULL;
+    const ReadJob *job = arg;
+    cover_read(&job->file->cover, job->offset, job->dst, job->len, read_ahead, job->file);
+    return 0;
 }
 
 /* Lock held, k1 = 0. One region of the file (see wav.h) at a time. */
@@ -532,7 +622,9 @@ static u32 read_region(VFile *v, u32 pos, u8 *dst, u32 len)
     } else if (pos < WAV_DATA_HEADER_OFFSET) {
         n = WAV_DATA_HEADER_OFFSET - pos;
         n = n < len ? n : len;
-        cover_read(&v->cover, pos - WAV_COVER_OFFSET, dst, n, read_ahead, v);
+        ReadJob job = { v, dst, pos - WAV_COVER_OFFSET, n };
+        if (kstack_run(cover_job, &job) < 0)
+            memset(dst, 0, n);
     } else if (pos < WAV_DATA_OFFSET) {
         n = WAV_DATA_OFFSET - pos;
         n = n < len ? n : len;
@@ -610,20 +702,22 @@ int vfile_close(SceUID fd)
     lock();
     VFile *v = find(fd);
     FlacDecoder *decoder = NULL;
+    SceUID real_fd = -1;
     u32 reads = 0, read_us = 0, max_read_us = 0;
     if (v) {
         decoder = v->decoder;
+        real_fd = v->real_fd;
         reads = v->reads;
         read_us = v->read_us;
         max_read_us = v->max_read_us;
         v->decoder = NULL;
+        v->real_fd = -1;
         if (decoder) {
             u32 k1 = k1_enter_kernel();
             update_clock_floor();
             k1_restore(k1);
         }
-        read_ahead_release(v);
-        v->fd = FD_FREE;                /* freed before the fd can be reused */
+        v->fd = FD_FREE;                /* freed before the slot can be reused */
     }
     unlock();
     if (!v)
@@ -632,16 +726,19 @@ int vfile_close(SceUID fd)
     if (decoder) {
         FlacDecoderStats st;
         flac_decoder_stats(decoder, &st);
-        LOG_D("close fd %08X: %u reads, %u/%u ms avg/max, %u seeks, %u file reads",
+        LOG_D("close vfd %08X: %u reads, %u/%u ms avg/max, %u seeks, %u file reads",
               (unsigned)fd, (unsigned)reads, (unsigned)(reads ? read_us / reads / 1000 : 0),
               (unsigned)(max_read_us / 1000), (unsigned)st.seeks, (unsigned)st.io_reads);
         flac_decoder_close(decoder);
     } else {
-        LOG_D("close fd %08X", (unsigned)fd);
+        LOG_D("close vfd %08X", (unsigned)fd);
     }
 
+    if (real_fd < 0)
+        return 0;
+
     u32 k1 = k1_enter_kernel();
-    int ret = g_io->close(fd);
+    int ret = g_io->close(real_fd);
     k1_restore(k1);
     return ret;
 }

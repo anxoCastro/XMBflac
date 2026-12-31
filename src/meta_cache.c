@@ -21,18 +21,22 @@ uint64_t meta_cache_hash_path(const char *path)
     return h ? h : 1;
 }
 
-MetaFile *meta_cache_find(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime)
+MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash)
 {
     for (int i = 0; i < META_CACHE_FILES; i++) {
         MetaFile *f = &c->files[i];
-        if (f->path_hash != path_hash)
-            continue;
-        if (f->file_size != file_size || (mtime && f->mtime != mtime))
-            return NULL;
-        f->last_use = ++c->uses;
-        return f;
+        if (f->path_hash == path_hash) {
+            f->last_use = ++c->uses;
+            return f;
+        }
     }
     return NULL;
+}
+
+MetaFile *meta_cache_find(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime)
+{
+    MetaFile *f = meta_cache_find_path(c, path_hash);
+    return f && f->file_size == file_size && (!mtime || f->mtime == mtime) ? f : NULL;
 }
 
 MetaFile *meta_cache_add(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime,

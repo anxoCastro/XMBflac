@@ -16,8 +16,10 @@ typedef struct {
 } ScePspDateTime;
 
 typedef struct {
+    SceMode st_mode;
+    u32 st_attr;
     SceOff st_size;
-    ScePspDateTime sce_st_mtime;
+    ScePspDateTime sce_st_ctime, sce_st_atime, sce_st_mtime;
 } SceIoStat;
 
 typedef struct SceIoDirent SceIoDirent;

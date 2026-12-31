@@ -20,7 +20,9 @@
 
 typedef struct {
     uint64_t path_hash;             /* 0: unused */
-    uint32_t file_size, mtime;
+    uint32_t file_size;
+    uint32_t mtime, ctime, atime;   /* as FAT packs them; 0: not known */
+    uint16_t mode, attributes;
     uint32_t last_use;
     FlacStreamInfo info;            /* all zeros if it is not a FLAC */
     bool opened;                    /* what follows is known too */
@@ -38,10 +40,13 @@ typedef struct {
 /* Of the path, ignoring the case of its letters. Never 0. */
 uint64_t meta_cache_hash_path(const char *path);
 
+/* Whatever its size and date are. NULL if it is not there. */
+MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash);
+
 /* NULL if the file is not there, or has changed. mtime 0: whatever its date is. */
 MetaFile *meta_cache_find(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime);
 
-/* Adds a file, in place of what was known of it. */
+/* Adds a file, in place of what was known of it */
 MetaFile *meta_cache_add(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime,
                          const FlacStreamInfo *info);
 

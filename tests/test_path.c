@@ -17,6 +17,9 @@ static void wav_to_flac(void)
     CHECK_STR(out, "ef0:/MUSIC/a.flac");
 
     CHECK(!path_wav_to_flac("flash0:/vsh/a.wav", out, sizeof(out)));
+    CHECK(path_is_wav("ms0:/MUSIC/Song.WAV"));
+    CHECK(!path_is_wav("ms0:/MUSIC/Song.flac"));
+    CHECK(!path_is_wav("flash0:/vsh/a.wav"));
     CHECK(!path_wav_to_flac("ms0:/MUSIC/a.mp3", out, sizeof(out)));
     CHECK(!path_wav_to_flac("ms0:/MUSIC/a.wav.bak", out, sizeof(out)));
     CHECK(!path_wav_to_flac(".wav", out, sizeof(out)));

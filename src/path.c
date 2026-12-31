@@ -41,15 +41,18 @@ static bool starts_with_ci(const char *s, const char *prefix)
     return true;
 }
 
-bool path_wav_to_flac(const char *path, char *out, size_t out_size)
+bool path_is_wav(const char *path)
 {
     int len = bounded_len(path, PATH_MAX_LEN);
-    if (len < 0 || !ends_with_ci(path, len, ".wav"))
-        return false;
-    if (!starts_with_ci(path, "ms0:") && !starts_with_ci(path, "ef0:"))
-        return false;
+    return len >= 0 && ends_with_ci(path, len, ".wav") &&
+           (starts_with_ci(path, "ms0:") || starts_with_ci(path, "ef0:"));
+}
 
-    size_t stem = (size_t)len - 4;
+bool path_wav_to_flac(const char *path, char *out, size_t out_size)
+{
+    if (!path_is_wav(path))
+        return false;
+    size_t stem = strlen(path) - 4;
     if (stem + sizeof(".flac") > out_size)
         return false;
     memcpy(out, path, stem);

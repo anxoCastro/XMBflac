@@ -79,6 +79,10 @@ $(BUILD)/drflac_impl.o: CFLAGS += -O2
 $(BUILD)/flac_decoder.o: CFLAGS += -O3
 $(BUILD)/hrir.o: CFLAGS += -O3
 
+# How much stack each function takes, to check the hooks' (see src/io_hooks.c).
+$(BUILD)/io_hooks.o: CFLAGS += -fstack-usage
+HOOK_STACK_MAX := 64
+
 # Kernel module: no newlib. The C runtime functions (memcpy, prnt...) come
 # from SysclibForKernel through libpspkernel; libgcc provides 64-bit helpers.
 LDFLAGS := -L$(PSPSDK)/lib -L$(PSPDEV)/psp/lib -nostartfiles -nostdlib \
@@ -118,6 +122,9 @@ $(BUILD)/exports.o: $(BUILD)/exports.c $(BUILD)/flags.stamp
 # psp-fixup-imports fails on a module that imports nothing, so it only runs
 # when there is an import stub section.
 $(BUILD)/$(TARGET).elf: $(OBJS)
+	@awk -F'\t' '$$1 ~ /:hk_/ { n++; if ($$2 > $(HOOK_STACK_MAX)) { print $$1 ": " $$2 \
+	    " bytes of stack, and a hook has $(HOOK_STACK_MAX)"; bad = 1 } } \
+	    END { exit bad || !n }' $(BUILD)/io_hooks.su
 	$(CC) $(LDFLAGS) $(OBJS) $(LDLIBS) -o $@
 	if psp-size -A $@ | awk '$$1 == ".lib.stub" { f = 1 } END { exit !f }'; then \
 	    psp-fixup-imports $@; \

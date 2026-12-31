@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Music folders with FLAC files open and scroll faster: what the XMB asks of
   each file is kept in memory, so the Memory Stick is read much less, and
   nothing is decoded until a track plays (thanks @Zsdhak1).
+- Folders with hundreds of FLAC files no longer get slower the further down
+  you go: the plugin remembers the files it has seen, instead of looking for
+  each one on the Memory Stick several times (thanks @Zsdhak1).
+- Safer when the XMB opens files: the plugin takes far less of the small
+  memory the PSP sets aside for each of these calls, where running out can
+  freeze the console, such as when suspending.
 
 ## [2.0.0] - 2026-12-28
 

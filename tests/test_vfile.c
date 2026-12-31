@@ -7,6 +7,7 @@
 #include <pspsdk.h>
 #include <stdlib.h>
 
+#include "cover.h"
 #include "cpu_clock.h"
 #include "flac_fixture.h"
 #include "kstack.h"
@@ -17,9 +18,11 @@
 
 #define SEEK_TYPE    3
 #define VORBIS_TYPE  4
+#define PICTURE_TYPE 6
 #define BLOCK_FRAMES 4096
 #define BLOCKS       8
 #define PATH         "ms0:/MUSIC/a.flac"
+#define WAV_PATH     "ms0:/MUSIC/a.wav"
 
 /* Where the XMB reads the header of the "data" chunk: 16 KiB of it while
  * listing, and 64 KiB to start playing. */
@@ -27,11 +30,14 @@
 #define LIST_READ    0x4000
 #define PLAY_READ    0x10000
 
+#define COVER_SIZE   9000
+#define COVER_AT     (WAV_COVER_OFFSET + COVER_LEAD)     /* the cover's byte 2 */
+
 int g_test_failures;
 
 /* ---------------------------------------------------------------- the PSP */
 
-static int g_locks;
+static int g_sema, g_locked[4];
 
 u32 pspSdkSetK1(u32 k1) { (void)k1; return 0; }
 u32 pspSdkGetK1(void) { return 0; }
@@ -46,26 +52,25 @@ int cpu_clock_mhz(void) { return 222; }
 SceUID sceKernelCreateSema(const char *name, u32 attr, int count, int max, void *option)
 {
     (void)name, (void)attr, (void)count, (void)max, (void)option;
-    return 1;
+    return ++g_sema;
 }
 
 int sceKernelWaitSema(SceUID sema, int count, u32 *timeout)
 {
-    (void)sema, (void)timeout;
-    if (g_locks)
+    (void)timeout;
+    if (g_locked[sema])
         abort();                        /* a deadlock */
-    return g_locks = count;
+    return g_locked[sema] = count;
 }
 
 int sceKernelSignalSema(SceUID sema, int count)
 {
-    (void)sema;
-    return g_locks -= count;
+    return g_locked[sema] -= count;
 }
 
 /* -------------------------------------------------------- the Memory Stick */
 
-static uint8_t g_file[BLOCKS * (BLOCK_FRAMES * 4 + 16) + 16384];
+static uint8_t g_file[BLOCKS * (BLOCK_FRAMES * 4 + 16) + sizeof(FlacFixture)];
 static u32 g_size, g_pos[8];
 static bool g_open[8];
 static int g_opens, g_reads;
@@ -131,6 +136,29 @@ static u32 crc(const uint8_t *p, const uint8_t *end, int bits, u32 poly)
     return c & (top * 2 - 1);
 }
 
+static uint8_t cover_byte(u32 i)
+{
+    return (uint8_t)(i * 7 + 1);
+}
+
+/* The front cover: a JPEG as far as its size, which is all that is looked at. */
+static u32 cover_block(uint8_t *out)
+{
+    static const uint8_t header[] = {
+        0, 0, 0, 3, 0, 0, 0, 10, 'i', 'm', 'a', 'g', 'e', '/', 'j', 'p', 'e', 'g', 0, 0, 0, 0,
+        0, 0, 1, 44, 0, 0, 1, 44, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, COVER_SIZE >> 8, COVER_SIZE & 255,
+    };
+    static const uint8_t jpeg[] = {
+        0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 1, 44, 1, 44, 3, 1, 17, 0, 2, 17, 1, 3, 17, 1,
+    };
+    memcpy(out, header, sizeof(header));
+    out += sizeof(header);
+    for (u32 i = 2; i < COVER_SIZE; i++)
+        out[i] = cover_byte(i - 2);
+    memcpy(out, jpeg, sizeof(jpeg));
+    return sizeof(header) + COVER_SIZE;
+}
+
 /* 16-bit stereo at 44.1 kHz, not compressed. The seek table, as long as those of
  * long tracks, leaves the tags for a second read. */
 static void make_file(const char *title)
@@ -138,10 +166,12 @@ static void make_file(const char *title)
     FlacFixture f;
     static const uint8_t seek_table[5000];
     uint8_t body[256];
+    static uint8_t picture[COVER_SIZE + 100];
     const char *const comments[] = { title, NULL };
     fixture_build(&f, 44100, 2, 16, BLOCKS * BLOCK_FRAMES, 0, 0);
     fixture_add_block(&f, SEEK_TYPE, seek_table, sizeof(seek_table));
     fixture_add_block(&f, VORBIS_TYPE, body, vorbis_comment(body, comments));
+    fixture_add_block(&f, PICTURE_TYPE, picture, cover_block(picture));
     memcpy(g_file, f.data, f.size);
     uint8_t *p = g_file + f.size;
     for (u32 b = 0; b < BLOCKS; b++) {
@@ -179,7 +209,9 @@ static int read_at(SceUID fd, u32 pos, u32 len)
 /* As the XMB lists it, with the file's date. */
 static int probe(u16 day)
 {
-    SceIoStat stat = { .st_size = g_size, .sce_st_mtime = { 2026, 12, day, 0, 0, 0, 0 } };
+    SceIoStat stat = {
+        .st_mode = 0x21FF, .st_size = g_size, .sce_st_mtime = { 2026, 12, day, 23, 59, 58, 0 },
+    };
     WavLayout layout;
     return vfile_probe(PATH, &stat, &layout, NULL);
 }
@@ -225,9 +257,43 @@ static void known_file_is_not_read(void)
     CHECK(has_title("First"));
     g_opens = g_reads = 0;
     CHECK_EQ(probe(1), 0);
-    CHECK_EQ(g_opens, 0);
     CHECK(has_title("First"));
+    CHECK_EQ(g_opens, 0);
     CHECK_EQ(g_reads, 0);
+}
+
+/* What a listing has shown is known without going to the Memory Stick. */
+static void listed_file_is_known(void)
+{
+    SceIoStat stat;
+    g_opens = 0;
+    CHECK(vfile_known(WAV_PATH, PATH, NULL));
+    CHECK(vfile_known(WAV_PATH, PATH, &stat));
+    CHECK_EQ(stat.st_size, WAV_DATA_OFFSET + BLOCKS * BLOCK_FRAMES * 4);
+    CHECK_EQ(stat.st_mode, 0x21FF);
+    CHECK(stat.sce_st_mtime.year == 2026 && stat.sce_st_mtime.month == 12);
+    CHECK(stat.sce_st_mtime.day == 1 && stat.sce_st_mtime.hour == 23);
+    CHECK(stat.sce_st_mtime.minute == 59 && stat.sce_st_mtime.second == 58);
+    CHECK(!vfile_known("ms0:/MUSIC/b.wav", "ms0:/MUSIC/b.flac", NULL));
+    CHECK_EQ(g_opens, 0);
+
+    vfile_saw_wav("ms0:/MUSIC/A.WAV");
+    CHECK(!vfile_known(WAV_PATH, PATH, NULL));
+}
+
+/* The cover's bytes, at the same place of the slot from any open. */
+static void cover_is_read_once(void)
+{
+    g_opens = g_reads = 0;
+    for (int i = 0; i < 3; i++) {
+        SceUID fd = vfile_open(PATH);
+        CHECK_EQ(read_at(fd, WAV_COVER_OFFSET, 16), 16);
+        CHECK_EQ(read_at(fd, COVER_AT, 8192), 8192);
+        CHECK_EQ(g_buf[100], cover_byte(100));
+        vfile_close(fd);
+    }
+    CHECK_EQ(g_opens, 1);
+    CHECK_EQ(g_reads, 1);
 }
 
 /* The same size, as when a tag editor uses the padding. */
@@ -275,6 +341,8 @@ int main(void)
     playback_starts_at_the_start();
     listing_does_not_decode();
     known_file_is_not_read();
+    listed_file_is_known();
+    cover_is_read_once();
     changed_file_is_read();
     read_errors_are_forgotten();
     not_a_flac();

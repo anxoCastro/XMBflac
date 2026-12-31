@@ -2,8 +2,9 @@
 /*
  * XMBflac - virtual WAV files.
  *
- * A virtual file is backed by an open FLAC file, and its fd is that file's
- * kernel fd. It serves the WAV header followed by the decoded audio.
+ * A virtual file serves the WAV header, the cover and the decoded audio of a
+ * FLAC file, which is only opened when one of these has to be read from it. Its
+ * fd is not one of the kernel's.
  *
  * Every function may be called from any thread, on behalf of user or kernel
  * callers. Buffers passed in must already be validated for the caller.
@@ -11,6 +12,7 @@
 #ifndef XMBFLAC_VFILE_H
 #define XMBFLAC_VFILE_H
 
+#include <pspiofilemgr.h>
 #include <psptypes.h>
 #include <stdbool.h>
 
@@ -26,6 +28,13 @@ int vfile_init(const IoFuncs *io);
  * the file is not a FLAC we can serve. */
 int vfile_probe(const char *flac_path, const SceIoStat *stat, WavLayout *layout,
                 FlacStreamInfo *info);
+
+/* Whether `flac_path` is to be served as `wav_path` going by what listings have
+ * shown, without looking for either file. Fills in `stat`, unless NULL. */
+bool vfile_known(const char *wav_path, const char *flac_path, SceIoStat *stat);
+
+/* A listing has shown a real WAV file: it goes before a FLAC of that name. */
+void vfile_saw_wav(const char *wav_path);
 
 /* Opens a FLAC file as a virtual WAV. Returns its fd or a negative error. */
 SceUID vfile_open(const char *flac_path);

@@ -53,6 +53,16 @@ static void find(void)
     free(c);
 }
 
+static void find_path(void)
+{
+    MetaCache *c = new_cache();
+    CHECK(!meta_cache_find_path(c, 7));
+    const MetaFile *f = meta_cache_add(c, 7, 5000, 1, &k_info);
+    CHECK(meta_cache_find_path(c, 7) == f);
+    CHECK(!meta_cache_find_path(c, 8));
+    free(c);
+}
+
 static void oldest_leaves(void)
 {
     MetaCache *c = new_cache();
@@ -111,6 +121,7 @@ void test_meta_cache(void)
 {
     hash();
     find();
+    find_path();
     oldest_leaves();
     opened();
     tags_ring();
