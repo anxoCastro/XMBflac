@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   memory the PSP sets aside for each of these calls, where running out can
   freeze the console, such as when suspending.
 
+### Fixed
+
+- FLAC files can now be deleted from the XMB. It tried to delete the WAV file
+  they are shown as, which does not exist.
+
 ## [2.0.0] - 2026-12-28
 
 ### Added

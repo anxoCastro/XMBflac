@@ -54,7 +54,8 @@ It should work on any PSP. If you try another combination,
 
 The XMB cannot decode FLAC, but it can play PCM WAV. XMBflac makes every
 `X.flac` on the Memory Stick look like an `X.wav` to the XMB. Nothing on the
-Memory Stick is modified: the WAV file only exists in memory.
+Memory Stick is modified: the WAV file only exists in memory. Only deleting a
+track in the XMB changes something: it deletes the FLAC file.
 
 To do this, the plugin hooks the iofilemgr functions the XMB uses to browse
 and read music:
@@ -64,6 +65,7 @@ and read music:
 | `sceIoDopen` / `sceIoDread` / `sceIoDclose` | Lists `X.flac` as `X.wav` (long and 8.3 names) with the size of the virtual WAV |
 | `sceIoGetstat` | For a missing `X.wav` next to an `X.flac`: returns the FLAC's info with the virtual size |
 | `sceIoOpen` | Same condition: opens `X.flac` and returns a virtual file |
+| `sceIoRemove` | For a missing `X.wav`, if `X.flac` is being shown as it: deletes `X.flac` |
 | `sceIoRead` / `sceIoLseek` / `sceIoClose` | For virtual files: serves the WAV header, then the decoded audio |
 
 The size and the WAV header are computed from the FLAC's STREAMINFO block,

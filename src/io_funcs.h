@@ -21,6 +21,7 @@ typedef struct {
     int    (*dread)(SceUID fd, SceIoDirent *entry);
     int    (*dclose)(SceUID fd);
     int    (*getstat)(const char *path, SceIoStat *stat);
+    int    (*remove)(const char *path);
 } IoFuncs;
 
 #endif /* XMBFLAC_IO_FUNCS_H */

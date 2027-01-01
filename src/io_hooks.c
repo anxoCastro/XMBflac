@@ -365,6 +365,38 @@ static int hk_lseek32(SceUID fd, int offset, int whence)
                           : g_io.lseek32(fd, offset, whence);
 }
 
+/* ------------------------------------------------------------ deleting */
+
+/* On the extended stack, k1 = 0. */
+static int remove_job(void *arg)
+{
+    return g_io.remove(arg);
+}
+
+/* Deletes the FLAC being served as this WAV file, and only if it is. */
+static APART int remove_flac(const char *wav_path)
+{
+    char flac[PATH_MAX_LEN];
+    if (!path_wav_to_flac(wav_path, flac, sizeof(flac)) || !vfile_known(wav_path, flac, NULL))
+        return SCE_ERROR_ERRNO_ENOENT;
+    int ret = kstack_run(remove_job, flac);
+    LOG_I("delete: %08X: %s", (unsigned)ret, flac);
+    return ret;
+}
+
+/* "Delete" in the XMB. */
+static int hk_remove(const char *path)
+{
+    int ret = g_io.remove(path);
+    if (!caller_may_access(path, 1) || !path_is_wav(path))
+        return ret;
+    if (ret == (int)SCE_ERROR_ERRNO_ENOENT)     /* others are about a WAV file that is there */
+        ret = remove_flac(path);
+    if (ret >= 0)
+        vfile_doubt();
+    return ret;
+}
+
 /* --------------------------------------------------------- installation */
 
 typedef struct {
@@ -390,6 +422,7 @@ static const HookDef k_hooks[] = {
     HOOK(0xEB092469, dclose),
     HOOK(0xE3EB004C, dread),
     HOOK(0xACE946E8, getstat),
+    HOOK(0xF27A9C51, remove),
     HOOK(0x109F50BC, open),
 };
 

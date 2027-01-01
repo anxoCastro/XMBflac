@@ -6,6 +6,7 @@
  *   Getstat             X.wav missing but X.flac present: the FLAC's stat,
  *                       with the virtual size
  *   Open                same condition: opens X.flac as a virtual file
+ *   Remove              same condition, if X.flac is being shown: deletes it
  *   Read/Lseek/Close    served by vfile for virtual fds
  *
  * A real X.wav always wins over X.flac. FLAC files vfile cannot serve are
