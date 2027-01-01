@@ -68,6 +68,17 @@ static void music_dirs(void)
     CHECK(!path_is_music_dir(longp));
 }
 
+static void music_root(void)
+{
+    CHECK(path_is_music_root("ms0:/MUSIC"));
+    CHECK(path_is_music_root("ef0:/Music/"));
+    CHECK(!path_is_music_root("ms0:/MUSIC/AM"));
+    CHECK(!path_is_music_root("ms0:/MUSIC//"));
+    CHECK(!path_is_music_root("ms0:/PSP/MUSIC"));
+    CHECK(!path_is_music_root("ms0:/MUSICA"));
+    CHECK(!path_is_music_root("ms0:/"));
+}
+
 static void join(void)
 {
     char out[PATH_MAX_LEN];
@@ -112,6 +123,7 @@ void test_path(void)
 {
     wav_to_flac();
     music_dirs();
+    music_root();
     join();
     names();
 }

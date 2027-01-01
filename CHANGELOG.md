@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Folders with hundreds of FLAC files no longer get slower the further down
   you go: the plugin remembers the files it has seen, instead of looking for
   each one on the Memory Stick several times (thanks @Zsdhak1).
+- It checks them again each time you enter Music, to notice any that you
+  have changed or deleted on a PC.
 - Safer when the XMB opens files: the plugin takes far less of the small
   memory the PSP sets aside for each of these calls, where running out can
   freeze the console, such as when suspending.

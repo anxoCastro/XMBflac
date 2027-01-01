@@ -29,6 +29,9 @@ bool path_is_wav(const char *path);
  */
 bool path_is_music_dir(const char *path);
 
+/* Whether `path` is the MUSIC folder at the root of ms0: or ef0:. */
+bool path_is_music_root(const char *path);
+
 /* "dir" + "name" -> "dir/name". Returns false if it does not fit. */
 bool path_join(const char *dir, const char *name, char *out, size_t out_size);
 

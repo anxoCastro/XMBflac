@@ -255,6 +255,16 @@ void vfile_saw_wav(const char *wav_path)
     k1_restore(k1);
 }
 
+void vfile_doubt(void)
+{
+    lock();
+    if (g_cache)
+        meta_cache_doubt(g_cache);
+    g_ahead.path_hash = 0;
+    unlock();
+    LOG_D("known files are to be checked again");
+}
+
 bool vfile_known(const char *wav_path, const char *flac_path, SceIoStat *stat)
 {
     u32 k1 = k1_enter_kernel();

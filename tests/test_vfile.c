@@ -72,7 +72,7 @@ int sceKernelSignalSema(SceUID sema, int count)
 
 static uint8_t g_file[BLOCKS * (BLOCK_FRAMES * 4 + 16) + sizeof(FlacFixture)];
 static u32 g_size, g_pos[8];
-static bool g_open[8];
+static bool g_open[8], g_deleted;
 static int g_opens, g_reads;
 static int g_fail_read;                 /* the read to fail, from 1; 0: none */
 
@@ -80,7 +80,7 @@ static SceUID io_open(const char *path, int flags, SceMode mode)
 {
     (void)flags, (void)mode;
     g_opens++;
-    for (int fd = 0; strcmp(path, PATH) == 0 && fd < 8; fd++) {
+    for (int fd = 0; !g_deleted && strcmp(path, PATH) == 0 && fd < 8; fd++) {
         if (g_open[fd])
             continue;
         g_open[fd] = true;
@@ -304,6 +304,45 @@ static void changed_file_is_read(void)
     CHECK(has_title("Other"));
 }
 
+/* As changed_file_is_read(), but found out by opening it, or not even there. */
+static void file_in_doubt(void)
+{
+    CHECK(has_title("Other"));
+    make_file("TITLE=Third");
+    CHECK(has_title("Other"));
+    vfile_doubt();
+    CHECK(!vfile_known(WAV_PATH, PATH, NULL));
+    CHECK(has_title("Third"));
+
+    /* The same as it was: only its stat is needed. */
+    CHECK_EQ(probe(2), 0);
+    CHECK(has_title("Third"));
+    vfile_doubt();
+    g_opens = 0;
+    CHECK_EQ(probe(2), 0);
+    CHECK(vfile_known("ms0:/MUSIC/none.wav", PATH, NULL));
+    CHECK(has_title("Third"));
+    CHECK_EQ(g_opens, 0);
+
+    vfile_doubt();
+    g_deleted = true;
+    CHECK(!vfile_known("ms0:/MUSIC/none.wav", PATH, NULL));
+    CHECK(vfile_open(PATH) < 0);
+    g_deleted = false;
+    make_file("TITLE=Other");
+}
+
+/* A WAV file that has gone does not hide the FLAC any more. */
+static void wav_in_doubt(void)
+{
+    CHECK_EQ(probe(2), 0);
+    vfile_saw_wav(WAV_PATH);
+    CHECK(!vfile_known(WAV_PATH, PATH, NULL));
+    vfile_doubt();
+    CHECK_EQ(probe(2), 0);
+    CHECK(vfile_known(WAV_PATH, PATH, NULL));
+}
+
 static void read_errors_are_forgotten(void)
 {
     g_fail_read = 1;
@@ -344,6 +383,8 @@ int main(void)
     listed_file_is_known();
     cover_is_read_once();
     changed_file_is_read();
+    file_in_doubt();
+    wav_in_doubt();
     read_errors_are_forgotten();
     not_a_flac();
     for (int fd = 0; fd < 8; fd++)
