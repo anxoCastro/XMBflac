@@ -24,6 +24,7 @@ typedef struct {
     uint32_t mtime, ctime, atime;   /* as FAT packs them; 0: not known */
     uint16_t mode, attributes;
     uint32_t last_use;
+    uint32_t round;                 /* of the cache, when the file was last checked */
     FlacStreamInfo info;            /* all zeros if it is not a FLAC */
     bool opened;                    /* what follows is known too */
     Cover cover;
@@ -35,15 +36,21 @@ typedef struct {
     char tags[META_CACHE_TAGS_SIZE];
     uint32_t tags_end;              /* counts on past the size: see get_tags */
     uint32_t uses;
+    uint32_t round;                 /* see meta_cache_doubt */
 } MetaCache;                        /* starts as zeros */
 
 /* Of the path, ignoring the case of its letters. Never 0. */
 uint64_t meta_cache_hash_path(const char *path);
 
-/* Whatever its size and date are. NULL if it is not there. */
+/* The files may have changed: each has to be checked, with its size and date, to be
+ * found by its path again. */
+void meta_cache_doubt(MetaCache *c);
+
+/* Whatever its size and date are. NULL if it is not there, or is in doubt. */
 MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash);
 
-/* NULL if the file is not there, or has changed. mtime 0: whatever its date is. */
+/* NULL if the file is not there, or has changed. mtime 0: its date is not known,
+ * so NULL too if it is in doubt. */
 MetaFile *meta_cache_find(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime);
 
 /* Adds a file, in place of what was known of it */

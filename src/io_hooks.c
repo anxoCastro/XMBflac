@@ -101,12 +101,20 @@ static void dir_untrack(SceUID fd)
 
 /* ------------------------------------------------------------- listing */
 
+/*
+ * The XMB opens the MUSIC folder each time the user enters Music, before any other.
+ * That is when files may have changed since they were seen: another card, or USB
+ * mode, takes the XMB out of Music.
+ */
 static SceUID hk_dopen(const char *path)
 {
+    bool ours = caller_may_access(path, 1) && path_is_music_dir(path);
+    if (ours && path_is_music_root(path))
+        vfile_doubt();
     SceUID fd = g_io.dopen(path);
     if (fd < 0)
         return fd;
-    if (caller_may_access(path, 1) && path_is_music_dir(path))
+    if (ours)
         dir_track(fd, path);
     else
         dir_untrack(fd);                /* fd reused without a Dclose seen */

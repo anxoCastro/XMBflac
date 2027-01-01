@@ -63,6 +63,25 @@ static void find_path(void)
     free(c);
 }
 
+/* Until it is checked with its date, a file in doubt is not found any other way. */
+static void doubt(void)
+{
+    MetaCache *c = new_cache();
+    const MetaFile *f = meta_cache_add(c, 7, 5000, 1, &k_info);
+    meta_cache_add(c, 8, 5000, 1, &k_info);
+    meta_cache_doubt(c);
+    CHECK(!meta_cache_find_path(c, 7));
+    CHECK(!meta_cache_find(c, 7, 5000, 0));
+    CHECK(!meta_cache_find(c, 7, 5000, 2));
+    CHECK(!meta_cache_find_path(c, 7));
+    CHECK(meta_cache_find(c, 7, 5000, 1) == f);
+    CHECK(meta_cache_find_path(c, 7) == f);
+    CHECK(meta_cache_find(c, 7, 5000, 0) == f);
+    CHECK(!meta_cache_find_path(c, 8));
+    CHECK(meta_cache_add(c, 9, 5000, 1, &k_info) == meta_cache_find_path(c, 9));
+    free(c);
+}
+
 static void oldest_leaves(void)
 {
     MetaCache *c = new_cache();
@@ -122,6 +141,7 @@ void test_meta_cache(void)
     hash();
     find();
     find_path();
+    doubt();
     oldest_leaves();
     opened();
     tags_ring();

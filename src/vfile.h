@@ -30,11 +30,16 @@ int vfile_probe(const char *flac_path, const SceIoStat *stat, WavLayout *layout,
                 FlacStreamInfo *info);
 
 /* Whether `flac_path` is to be served as `wav_path` going by what listings have
- * shown, without looking for either file. Fills in `stat`, unless NULL. */
+ * shown since vfile_doubt(), without looking for either file. Fills in `stat`,
+ * unless NULL. */
 bool vfile_known(const char *wav_path, const char *flac_path, SceIoStat *stat);
 
 /* A listing has shown a real WAV file: it goes before a FLAC of that name. */
 void vfile_saw_wav(const char *wav_path);
+
+/* Files may have been changed or deleted: what is known of each one does not count
+ * until vfile_probe() is given its stat again, and it is the same. */
+void vfile_doubt(void);
 
 /* Opens a FLAC file as a virtual WAV. Returns its fd or a negative error. */
 SceUID vfile_open(const char *flac_path);

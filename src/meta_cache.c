@@ -21,7 +21,13 @@ uint64_t meta_cache_hash_path(const char *path)
     return h ? h : 1;
 }
 
-MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash)
+void meta_cache_doubt(MetaCache *c)
+{
+    c->round++;
+}
+
+/* In doubt or not. */
+static MetaFile *find(MetaCache *c, uint64_t path_hash)
 {
     for (int i = 0; i < META_CACHE_FILES; i++) {
         MetaFile *f = &c->files[i];
@@ -33,10 +39,19 @@ MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash)
     return NULL;
 }
 
+MetaFile *meta_cache_find_path(MetaCache *c, uint64_t path_hash)
+{
+    MetaFile *f = find(c, path_hash);
+    return f && f->round == c->round ? f : NULL;
+}
+
 MetaFile *meta_cache_find(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime)
 {
-    MetaFile *f = meta_cache_find_path(c, path_hash);
-    return f && f->file_size == file_size && (!mtime || f->mtime == mtime) ? f : NULL;
+    MetaFile *f = find(c, path_hash);
+    if (!f || f->file_size != file_size || (mtime ? f->mtime != mtime : f->round != c->round))
+        return NULL;
+    f->round = c->round;
+    return f;
 }
 
 MetaFile *meta_cache_add(MetaCache *c, uint64_t path_hash, uint32_t file_size, uint32_t mtime,
@@ -50,7 +65,7 @@ MetaFile *meta_cache_add(MetaCache *c, uint64_t path_hash, uint32_t file_size, u
     }
     *place = (MetaFile){
         .path_hash = path_hash, .file_size = file_size, .mtime = mtime,
-        .last_use = ++c->uses, .info = *info,
+        .last_use = ++c->uses, .round = c->round, .info = *info,
     };
     return place;
 }

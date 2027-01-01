@@ -79,6 +79,14 @@ bool path_is_music_dir(const char *path)
     return is_dir_or_below_ci(rest, "/music") || is_dir_or_below_ci(rest, "/psp/music");
 }
 
+bool path_is_music_root(const char *path)
+{
+    if (!path_is_music_dir(path) || !starts_with_ci(path + 4, "/music"))
+        return false;
+    const char *rest = path + 4 + strlen("/music");
+    return rest[0] == '\0' || (rest[0] == '/' && rest[1] == '\0');
+}
+
 bool path_join(const char *dir, const char *name, char *out, size_t out_size)
 {
     size_t dl = strlen(dir);
